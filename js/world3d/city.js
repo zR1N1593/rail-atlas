@@ -112,14 +112,14 @@
         this.src.load(key).then((t) => { if (this.dead) return; this.tiles.set(key, t || false); if (t) this._addTile(t, key); });
       }
       // 近いマスを1フレームに1つずつ組み立て、離れたら捨てる
-      const now = performance.now(); let best = null, bd = NEAR;
+      const now = performance.now(), redo = now - (this.redone || 0) > 150; let best = null, bd = NEAR; // 差し替えの作り直しは間隔をあけ、動きを止めない
       for (const c of this.cells.values()) {
         const d = Math.hypot(c.x - p.x, c.z - p.z);
         if (c.mesh && d > NEAR + 250) { RA.disposeGroup(c.mesh); c.mesh = null; }
-        if ((!c.mesh || (c.low && d < FINE) || (c.dirty && now - (c.touched || 0) > 700)) && d < bd) { bd = d; best = c; }
+        if ((!c.mesh || (c.low && d < FINE) || (c.dirty && redo && now - (c.touched || 0) > 700)) && d < bd) { bd = d; best = c; }
       }
       if (best && bd > FINE && (this.tick = (this.tick || 0) + 1) % 3) best = null; // 遠い所は3コマに1回だけ作り、動きを止めない
-      if (best) { if (best.mesh) RA.disposeGroup(best.mesh); best.low = bd > FINE + 100; best.mesh = this._buildCell(best); best.dirty = false; this.group.add(best.mesh); }
+      if (best) { if (best.mesh) this.redone = now; if (best.mesh) RA.disposeGroup(best.mesh); best.low = bd > FINE + 100; best.mesh = this._buildCell(best); best.dirty = false; this.group.add(best.mesh); }
     }
     // 点 p から R 以内で、読み込みと組み立てが済んだ数 [済み, 全体]
     progress(p, R) {

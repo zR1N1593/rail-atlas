@@ -20,6 +20,7 @@
       if (g.locked(s)) return "開業した駅は動かせません";
       s.lon = lon; s.lat = lat; for (const k in g.edges) { const q = RA.parseEdge(k); if (q.a === id || q.b === id) unshape(g.edges[k]); }
     },
+    renameStations(g, { list }) { for (const { id, name } of list) { const s = g.station(id), n = String(name || '').trim().slice(0, 40); if (!n) return '名前を入力してください'; if (s) s.name = n; } },
     renameStation(g, { id, name }) { if (!name.trim()) return '名前を入力してください'; g.station(id).name = name.trim().slice(0, 40); },
     removeStation(g, { id }) {
       g.stations = g.stations.filter((s) => s.id !== id);
@@ -51,11 +52,11 @@
       const stops = b.stops.slice(from, to + 1), skip = new Set(pass), l = { id: g.nextId++, name: (String(name || '').trim() || RA.serviceName(b, kind)).slice(0, 40), kind, color: /^#[0-9a-f]{6}$/i.test(color || '') ? color : b.color, mode: b.mode, level: b.level, stops, builtStops: [], cars: b.cars, headway: b.headway };
       l.symbol = String(symbol || '').trim().slice(0, 4) || kind[0];
       const passing = [...new Set(stops.slice(1, -1))].filter((x) => skip.has(x) && x !== stops[0]); if (passing.length) l.pass = passing;
-      for (const k of ['layouts', 'plat', 'run']) if (b[k]) l[k] = JSON.parse(JSON.stringify(b[k])); for (const k of ['lane', 'pair']) if (b[k]) l[k] = b[k];
+      for (const k of ['layouts', 'plat', 'run']) if (b[k]) l[k] = JSON.parse(JSON.stringify(b[k])); for (const k of ['lane', 'pair']) if (b[k]) l[k] = b[k]; if (b.train) l.train = { ...b.train };
       if (b.tail) { const t = { start: !!b.tail.start && from === 0, end: !!b.tail.end && to === last }; if (t.start || t.end) l.tail = t; }
       if (!b.group) { b.group = g.nextId++; g.groups.push({ id: b.group, name: b.name }); } l.group = b.group;
       if (other) RA.useOtherTracks(g, l);
-      const C = RA.modes[l.mode].cars, H = RA.balance.headway; if (cars) l.cars = RA.clamp(Math.round(+cars) || b.cars, C[0], C[1]);
+      const C = RA.modes[l.mode].cars, H = RA.balance.headway; if (cars) l.cars = RA.clamp(Math.round(+cars) || b.cars, C[0], C[1]); l.cars = Math.min(l.cars, RA.carLimit(g, l).max);
       const h = RA.clamp(Math.round(+headway) || Math.round(RA.peakHeadway(b)), H.min, H.max); l.headway = h;
       if (b.periods) { const k = h / RA.peakHeadway(b); for (const q of ['periods', 'weekend']) if (b[q]) { const hs = b[q].headway.map((v) => (v ? RA.clamp(Math.round(v * k), H.min, H.max) : 0)); l[q] = { headway: hs, trains: hs.map((v) => (v ? RA.service(RA.timetable(g, l, stops), v).trains : 0)) }; } }
       g.lines.splice(g.lines.indexOf(b) + 1, 0, l); g.lastAdded = l.id;
@@ -84,7 +85,7 @@
     },
     // 区間の最高速度(km/h)。null で線形からの自動に戻す。key を省くと路線の全区間。編成が足りなくなれば買い足す
     sectionSpeed(g, { id, key, kmh }) {
-      const l = g.line(id), keys = new Set(key ? [key] : g.edgeKeys(l.stops, l.mode)), v = kmh === null || kmh === '' ? null : RA.clamp(Math.round(+kmh / 5) * 5 || 0, 25, RA.vehicles[l.mode].maxKmh);
+      const l = g.line(id), keys = new Set(key ? [key] : g.edgeKeys(l.stops, l.mode)), v = kmh === null || kmh === '' ? null : RA.clamp(Math.round(+kmh / 5) * 5 || 0, 25, RA.specOf(l).maxKmh);
       for (const k of keys) { if (!g.edges[k]) return '区間が見つかりません'; if (v) g.edges[k].vmax = v; else delete g.edges[k].vmax; }
       for (const x of g.lines) if (x.periods && g.edgeKeys(x.stops, x.mode).some((k) => keys.has(k))) { const tt = RA.timetable(g, x, x.stops); for (const p of [x.periods, x.weekend]) if (p) p.trains = p.headway.map((h) => (h ? RA.service(tt, h).trains : 0)); }
       const cost = g.fleetShortfall((x) => x.builtStops); if (!g.pay(cost)) return '車両を買う資金が足りません(' + RA.money(cost) + ')'; g.buyFleet((x) => x.builtStops);
@@ -138,7 +139,7 @@
       const ids = new Map(), used = new Set(g.stations.map((s) => s.name));
       for (const l of lines) {
         const stops = l.stops.map((s) => {
-          if (!ids.has(s.key)) { let name = s.name.slice(0, 40); for (let i = 2; !keepNames && used.has(name); i++) name = s.name.slice(0, 36) + i; used.add(name); const id = g.nextId++; ids.set(s.key, id); g.stations.push({ id, name, lon: s.lon, lat: s.lat, built }); }
+          if (!ids.has(s.key)) { let name = s.name.slice(0, 40); for (let i = 2; !keepNames && used.has(name); i++) name = s.name.slice(0, 36) + i; used.add(name); const id = g.nextId++; ids.set(s.key, id); g.stations.push({ id, name, lon: s.lon, lat: s.lat, built, ...(s.len ? { len: s.len } : {}) }); }
           return ids.get(s.key);
         });
         l.vias.forEach((v, i) => { const a = stops[i], b = stops[i + 1], k = RA.edgeKey(a, b, l.mode); if (g.edges[k]) return; const e = g.edges[k] = { level: l.levels[i], built, via: a < b ? v : [...v].reverse() };
@@ -167,10 +168,25 @@
       l.level = level;
       for (const k of g.edgeKeys(l.stops, l.mode)) if (!g.edges[k].built) g.edges[k].level = level;
     },
+    // 車両を替える。train: RA.cleanTrain の項目(null で標準)、cars: 両数、all: 同じ系統の種別もまとめて
+    lineTrain(g, { id, train, cars, all = false }) {
+      const l = g.line(id), list = all ? RA.services(g, l).filter((x) => x.mode === l.mode) : [l]; let cost = 0;
+      for (const x of list) {
+        const n = x.builtStops.length > 1 ? g.trainsFor(x, x.builtStops) : 0, was = RA.trainPrice(x); const t = RA.cleanTrain(x.mode, train || {}); if (t) x.train = t; else delete x.train;
+        if (cars !== undefined) { const c = RA.carLimit(g, x), v = Math.round(+cars) || c.min; if (v > c.max) return `${x.name}は${c.max}両までです(${c.short.slice(0, 3).map((s) => s.name).join('、')}のホームが短いため)`; x.cars = RA.clamp(v, c.min, c.max); }
+        cost += Math.max(0, RA.trainPrice(x) - was) * RA.modes[x.mode].carCost * n * x.cars; // 性能のよい車両への入れ替え
+      }
+      cost += g.fleetShortfall((x) => x.builtStops); if (!g.pay(cost)) return '車両を入れ替える資金が足りません(' + RA.money(cost) + ')'; g.buyFleet((x) => x.builtStops);
+    },
+    // ホームを延ばす。stations の駅を len(m)まで。すでにそれより長い駅は変えない
+    platformLength(g, { stations, len }) {
+      len = RA.clamp(Math.round(+len) || 0, 30, 420); let cost = 0; for (const id of stations) { const s = g.station(id); if (!s || !s.len || s.len >= len) continue; if (s.built) cost += (len - s.len) / 20 * 1.5; s.len = len; }
+      if (!g.pay(cost)) return 'ホームを延ばす資金が足りません(' + RA.money(cost) + ')';
+    },
     lineService(g, { id, headway, cars }) {
       const l = g.line(id), H = RA.balance.headway, old = { headway: l.headway, cars: l.cars };
       if (headway !== undefined) l.headway = RA.clamp(Math.round(headway) || H.default, H.min, H.max);
-      if (cars !== undefined) { const c = RA.modes[l.mode].cars; l.cars = RA.clamp(Math.round(cars) || c[0], c[0], c[1]); }
+      if (cars !== undefined) { const c = RA.carLimit(g, l); l.cars = RA.clamp(Math.round(cars) || c.min, c.min, c.max); }
       const cost = g.fleetShortfall((x) => x.builtStops);
       if (!g.pay(cost)) { Object.assign(l, old); return '車両を買う資金が足りません(' + RA.money(cost) + ')'; }
       g.buyFleet((x) => x.builtStops);
@@ -291,11 +307,12 @@
       }
       return cost;
     }
+    trainsFor(l, st) { return l.periods ? Math.max(...l.periods.trains) : RA.timetable(this, l, st).trains; }
     carsNeeded(pick) {
       const need = {};
       for (const l of this.lines) {
         const st = pick(l);
-        if (st.length > 1) need[l.mode] = (need[l.mode] || 0) + (l.periods ? Math.max(...l.periods.trains) : RA.timetable(this, l, st).trains) * l.cars;
+        if (st.length > 1) need[l.mode] = (need[l.mode] || 0) + this.trainsFor(l, st) * l.cars;
       }
       return need;
     }
@@ -345,6 +362,7 @@
         for (const p of [l.periods, l.weekend]) if (p && ![p.headway, p.trains].every((a) => Array.isArray(a) && a.length === 5 && a.every(Number.isFinite))) throw new Error('セーブデータが壊れています(ダイヤ)');
         if (!/^#[0-9a-f]{6}$/i.test(l.color)) l.color = RA.lineColors[0];
       }
+      if (g.extra && g.extra.source === 'Trainsworld' && !g.extra.platforms) { RA.fixPlatforms(g); g.extra = { ...g.extra, platforms: 2 }; }
       return g;
     }
   };

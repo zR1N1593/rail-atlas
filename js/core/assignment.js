@@ -15,7 +15,7 @@
     for (const l of lines) {
       const tt = RA.timetable(game, l, l.builtStops), base = adj.length, n = l.builtStops.length;
       const r = res.lines[l.id] = { riders: 0, revenue: 0, tt, km: game.lineKm(l, true), load: [new Array(n - 1).fill(0), new Array(n - 1).fill(0)] };
-      r.capacity = 60 / RA.peakHeadway(l) * l.cars * RA.modes[l.mode].carCap; // 人/時/方向
+      r.capacity = 60 / RA.peakHeadway(l) * RA.trainCapacity(l); // 人/時/方向
       for (let i = 0; i < n; i++) adj.push([]);
       l.builtStops.forEach((id, i) => {
         const st = indexOf.get(id), skip = i && i < n - 1 && (l.pass || []).includes(id); // 通過駅では乗り降りできない
@@ -94,6 +94,10 @@
       res.riders += carried; res.leftBehind += n - carried; res.revenue += rev;
       res.stations[stations[o].id] += carried;
       for (const [id, m] of used) { res.lines[id].riders += carried; res.lines[id].revenue += rev * m / total; }
+    }
+    for (const l of lines) { // グリーン料金
+      const x = res.lines[l.id]; let trips = 0; for (let h = 0; h < 24; h++) { const w = RA.headwayNow(l, h * 60 + 1); if (w) trips += 120 / w; }
+      const q = RA.greenIncome(l, x.riders, trips); x.green = Math.round(q.riders); x.revenue += q.revenue; res.revenue += q.revenue;
     }
     RA.applyUpkeep(game, res);
     return res;

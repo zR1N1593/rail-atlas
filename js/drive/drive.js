@@ -1,7 +1,7 @@
 // 運転モードの画面: 出発前の設定、操作、計器、結果
 (function (RA) {
   const HOURS = { day: 10, dusk: 17.5, night: 21 };
-  const KEYS = '<b>W / ↑</b> 力行側　<b>S / ↓</b> ブレーキ側　<b>X</b> ノッチを切る　<b>Space</b> 非常ブレーキ　<b>O</b> ドア　<b>H</b> 警笛　<b>Enter</b> ATS確認　<b>C</b> 視点　<b>M</b> 地図　<b>K</b> 自動運転　<b>T</b> 早送り　<b>V</b> 描画距離　<b>P</b> 一時停止';
+  const KEYS = '<b>W / ↑</b> 力行側　<b>S / ↓</b> ブレーキ側　<b>X</b> ノッチを切る　<b>Space</b> 非常ブレーキ　<b>O</b> ドア　<b>H</b> 警笛　<b>Enter</b> ATS確認　<b>C</b> 視点(<b>4</b> 俯瞰)　<b>+ / −</b> ズーム　<b>M</b> 地図　<b>L</b> 車内LCD　<b>K</b> 自動運転　<b>T</b> 早送り　<b>V</b> 描画距離　<b>P</b> 一時停止';
   RA.Drive = class {
     constructor(app) { this.app = app; this.el = document.getElementById('drive'); this.running = false; }
 
@@ -39,16 +39,17 @@
       if (cancelled) return; wait.note('3Dの画面を組み立てています'); await new Promise((ok) => setTimeout(ok, 40)); if (cancelled) return; this.wait = wait;
       // 時刻表の列車を運転する。指定がなければ、その時間帯で次に出る列車
       const k = route.stations[from].i, plan = o.train || RA.nextTrain(this.app.game, line, o.reverse, HOURS[o.time] * 60, k), start = plan ? Math.max(0, Math.round(plan.dep[k] * 60) - 30) : HOURS[o.time] * 3600, base = RA.makeTimetable(route, start, from);
-      const sim = this.sim = new RA.Simulation(route, { start, weather: o.weather, leader: o.leader, from, timetable: plan ? RA.trainTimetable(route, plan, base, from) : base });
+      const sim = this.sim = new RA.Simulation(route, { start, weather: o.weather, leader: o.leader, from, diagram: RA.diagram(this.app.game, RA.isWeekend(this.app.game.time)), timetable: plan ? RA.trainTimetable(route, plan, base, from) : base });
       sim.autopilot.enabled = o.auto;
       this.el.hidden = false; document.getElementById('game').hidden = true;
       this.el.innerHTML = `<canvas id="d-canvas"></canvas><div id="d-top"><div><b id="d-line"></b><span id="d-clock"></span></div><div id="d-next"></div><button data-k="exit">地図に戻る</button></div>
         <div id="d-strip"><i id="d-pos"></i></div><div id="d-left"><div id="d-speed"></div><div id="d-limit"></div><table id="d-info"></table></div><div id="d-notch"></div>
-        <div id="d-ctl"><button data-k="s" aria-label="ブレーキ側へ">ブレーキ ▼</button><button data-k="w" aria-label="力行側へ">力行 ▲</button><button data-k="o">ドア</button><button data-k="enter">確認</button><button data-k="c">視点</button><button data-k="m" id="d-mapbtn">地図</button><button data-k="k" id="d-auto">自動運転</button><button data-k="v" id="d-range">描画距離</button><button data-k="t" id="d-fast">1倍速</button><button data-k=" " class="danger">非常</button><button data-k="help">操作</button></div>
+        <div id="d-ctl"><button data-k="s" aria-label="ブレーキ側へ">ブレーキ ▼</button><button data-k="w" aria-label="力行側へ">力行 ▲</button><button data-k="o">ドア</button><button data-k="enter">確認</button><button data-k="p" id="d-pause">一時停止</button><button data-k="c" id="d-cam">視点</button><button data-k="m" id="d-mapbtn">地図</button><button data-k="l" id="d-lcdbtn">車内LCD</button><button data-k="k" id="d-auto">自動運転</button><button data-k="v" id="d-range">描画距離</button><button data-k="t" id="d-fast">1倍速</button><button data-k=" " class="danger">非常</button><button data-k="help">操作</button></div>
+        <div id="d-zoom" hidden><button data-k="+" aria-label="寄る">＋</button><button data-k="-" aria-label="引く">−</button><button data-k="top">真上から</button><button data-k="follow">列車に戻る</button></div><div id="d-paused" hidden><b>一時停止中</b><button data-k="p" class="primary">再開</button></div>
         <div id="d-msg" role="status"></div><div id="d-help" hidden>${KEYS}</div><div id="d-credit">© OpenMapTiles © OpenStreetMap contributors ／ 標高: Mapzen Terrain Tiles (SRTM ほか)</div><div id="d-result" hidden></div>`;
       this.view = new RA.View3D(this.$('canvas'), sim, o);
       this.guide = new RA.Guide(this.el, sim);
-      this.map = new RA.DriveMap(this.el, this.app, sim, line, () => (this.view.neighbors ? this.view.neighbors.list : [])); this.rest = this.skip = 0;
+      this.map = new RA.DriveMap(this.el, this.app, sim, line, () => (this.view.neighbors ? this.view.neighbors.list : [])); this.lcd = new RA.Lcd(this.el, this.app.game, sim, line); this.rest = this.skip = 0;
       try { this.audio = new RA.DriveAudio(sim); } catch (e) { this.audio = null; }
       this.warned = this.credited = this.creditedPhoto = false; this.warp = 1; this.paused = false; this.horn = false; this.acc = 0;
       const S = sim.service; this.$('line').textContent = line.name + ' ' + route.stations[route.stations.length - 1].name + '行';
@@ -69,25 +70,27 @@
     $(id) { return document.getElementById('d-' + id); }
     say(t) { const el = this.$('msg'); el.textContent = t; el.classList.add('show'); clearTimeout(this._t); this._t = setTimeout(() => el.classList.remove('show'), 4000); }
     key(e) {
-      const map = { arrowup: 'w', arrowdown: 's' }; let k = e.key.toLowerCase(); k = map[k] || k;
-      if (e.ctrlKey || e.metaKey || !['w', 's', 'x', ' ', 'o', 'h', 'enter', 'c', 'm', 'k', 'v', 't', 'p', '1', '2', '3'].includes(k)) return;
+      const map = { arrowup: 'w', arrowdown: 's', ';': '+', '=': '+', '_': '-' }; let k = e.key.toLowerCase(); k = map[k] || k;
+      if (e.ctrlKey || e.metaKey || !['w', 's', 'x', ' ', 'o', 'h', 'enter', 'c', 'm', 'l', 'k', 'v', 't', 'p', '1', '2', '3', '4', '+', '-'].includes(k)) return;
       if (this.wait) { if (e.key !== 'Enter' && e.key !== ' ') e.preventDefault(); return; }
       if (!this.$('result').hidden) return;
       e.preventDefault(); e.stopPropagation();
-      if (e.repeat && !['w', 's'].includes(k)) return;
+      if (e.repeat && !['w', 's', '+', '-'].includes(k)) return;
       this.act(k);
     }
     act(k) {
       const { sim } = this, t = sim.train, manual = () => { if (sim.autopilot.enabled) { sim.autopilot.enabled = false; this.say('手動運転に切り替えました'); } };
       if (k === 'w') { manual(); t.setHandle(t.handle + 1); this.$('help').hidden = true; } else if (k === 's') { manual(); if (t.handle > -t.spec.brakeNotches) t.setHandle(t.handle - 1); }
       else if (k === 'x') { manual(); t.setHandle(0); } else if (k === ' ') { manual(); t.setHandle(t.ebHandle); } else if (k === 'o') sim.service.toggleDoors();
-      else if (k === 'h') this.horn = true; else if (k === 'enter') sim.safety.acknowledge(); else if (k === 'c') this.view.setCamera((this.view.mode + 1) % 3); else if (k === 'm') this.map.next(); else if (k >= '1' && k <= '3') this.view.setCamera(+k - 1);
+      else if (k === 'h') this.horn = true; else if (k === 'enter') sim.safety.acknowledge(); else if (k === 'c') this.camera((this.view.mode + 1) % 4); else if (k === 'm') this.map.next(); else if (k === 'l') this.lcd.next(); else if (k >= '1' && k <= '4') this.camera(+k - 1);
+      else if (k === '+' || k === '-') this.view.zoom(k === '+' ? 0.8 : 1.25); else if (k === 'top') this.view.bird.pitch = 1.55; else if (k === 'follow') this.view.bird.follow();
       else if (k === 'k') { sim.autopilot.enabled = !sim.autopilot.enabled; this.say(sim.autopilot.enabled ? '自動運転' : '手動運転'); } else if (k === 't') this.warp = { 1: 3, 3: 8, 8: 1 }[this.warp];
       else if (k === 'v') { const r = RA.setRange((RA.ranges.indexOf(RA.range) + 1) % RA.ranges.length); this.say('描画距離: ' + r.name + '(建物は約' + (RA.rangeFor(this.view.env).city / 1000).toFixed(1) + 'kmまで)'); }
-      else if (k === 'p') { this.paused = !this.paused; this.say(this.paused ? '一時停止中。P で再開' : '再開'); } else if (k === 'help') this.$('help').hidden = !this.$('help').hidden;
+      else if (k === 'p') { this.paused = !this.paused; if (!this.paused) this.say('再開'); } else if (k === 'help') this.$('help').hidden = !this.$('help').hidden;
       else if (k === 'exit') this.stop(); else if (k === 'again') { const a = this.args; this.stop(); this.start(...a); }
     }
-    depart() { if (!this.wait || !this.running) return; this.wait.close(); this.wait = null; this.acc = 0; this.hello(); if (this.mapMode) this.map.set(this.mapMode); }
+    camera(i) { this.view.setCamera(i); this.say(['運転台', '外観: ドラッグで回す、ホイールで寄る・引く', '沿線', '俯瞰: ドラッグで移動、ホイールで寄る・引く、右ドラッグで回転'][i]); }
+    depart() { if (!this.wait || !this.running) return; this.wait.close(); this.wait = null; this.acc = 0; this.hello(); if (this.mapMode) this.map.set(this.mapMode); if (this.lcdMode) this.lcd.set(this.lcdMode); }
     frame(dt) {
       const DT = 1 / 60;
       if (this.wait) { // 街がそろうまで、時計を止めて待つ
@@ -110,7 +113,7 @@
       const row = (a, b, c = '') => `<tr><td>${a}</td><td class="num ${c}">${b}</td></tr>`, A = { ok: '正常', warn: '接近', brake: 'ブレーキ動作', emergency: '非常停止' }[sim.safety.state];
       set('info', (sig ? row('信号 ' + Math.round((sig.s - t.s) / 10) * 10 + 'm', RA.aspectNames[sig.aspect], 'asp' + sig.aspect) : '') + row("勾配", Math.round(t.grade || 0) + " ‰") + row("標高", Math.round(sim.route.at(t.s).y) + " m") + row("構造", RA.kindNames[sim.route.kindAt(t.s)]) + row('ATS', sim.safety.vigilance ? 'EB 確認を押す' : A, sim.safety.state !== 'ok' || sim.safety.vigilance ? 'alert' : '') + row('ドア', t.doorsClosed ? '閉' : '開') + row('得点', S.score));
       for (const d of this.$('notch').children) d.className = +d.dataset.n === t.handle ? 'on' : '';
-      this.$('pos').style.width = t.s / sim.route.length * 100 + '%'; this.$('auto').className = sim.autopilot.enabled ? 'on' : ''; set('fast', this.warp + '倍速'); this.guide.update(); this.$('mapbtn').className = this.map.mode ? 'on' : '';
+      this.$('pos').style.width = t.s / sim.route.length * 100 + '%'; this.$('auto').className = sim.autopilot.enabled ? 'on' : ''; set('fast', this.warp + '倍速'); this.guide.update(); const V = this.view, zoom = this.$('zoom'), full = this.map.mode === 2; zoom.hidden = full || (V.mode !== 1 && V.mode !== 3); zoom.className = V.mode === 3 ? (V.bird.free ? 'bird free' : 'bird') : ''; this.$('paused').hidden = !this.paused || !this.$('result').hidden; set('pause', this.paused ? '再開' : '一時停止'); this.$('pause').className = this.paused ? 'on' : ''; this.$('mapbtn').className = this.map.mode ? 'on' : ''; this.lcd.update(); this.$('lcdbtn').className = this.lcd.mode ? 'on' : '';
     }
     result() {
       const S = this.sim.service, p = S.score / S.maxScore, el = this.$('result'); el.hidden = false; this.paused = true;
@@ -120,7 +123,7 @@
     stop() {
       if (!this.running) return;
       this.running = false; if (this.wait) { this.wait.close(); this.wait = null; } window.removeEventListener('keydown', this._key, true); window.removeEventListener('keyup', this._up);
-      if (this.audio) this.audio.close(); if (!this.wait) this.mapMode = this.map.mode; this.map.close(); this.view.dispose(); this.el.innerHTML = ''; this.el.hidden = true; document.getElementById('game').hidden = false; this.app.refresh();
+      if (this.audio) this.audio.close(); if (!this.wait) { this.mapMode = this.map.mode; this.lcdMode = this.lcd.mode; } this.map.close(); this.lcd.close(); this.view.dispose(); this.el.innerHTML = ''; this.el.hidden = true; document.getElementById('game').hidden = false; this.app.refresh();
     }
   };
 })(window.RA = window.RA || {});

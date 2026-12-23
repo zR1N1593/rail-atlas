@@ -45,8 +45,8 @@
   // 路線の区間の速度と所要時間(分)。at[i] = 始発駅を出てから i 番目の駅に着く(通過する)までの、停車時間を除いた時間
   const memo = new WeakMap();
   RA.lineSpeeds = function (game, line, stops = line.stops) {
-    const spec = RA.vehicles[line.mode], E = stops.slice(1).map((id, i) => ({ edge: game.edges[RA.edgeKey(stops[i], id, line.mode)], along: stops[i] < id })), pass = new Set(line.pass || []);
-    const key = [line.mode, line.cars, stops.map((id) => { const s = game.station(id); return s.lon + ',' + s.lat + (pass.has(id) ? 'p' : ''); }).join(';'), E.map(({ edge: e, along }) => (e ? [e.vmax || '', along ? 1 : 0, (e.via || []).join(), (e.rad || []).join()].join('/') : '')).join(';')].join('|');
+    const spec = RA.specOf(line), E = stops.slice(1).map((id, i) => ({ edge: game.edges[RA.edgeKey(stops[i], id, line.mode)], along: stops[i] < id })), pass = new Set(line.pass || []);
+    const key = [line.mode, line.cars, spec.startAccel, spec.serviceBrake, spec.maxKmh, stops.map((id) => { const s = game.station(id); return s.lon + ',' + s.lat + (pass.has(id) ? 'p' : ''); }).join(';'), E.map(({ edge: e, along }) => (e ? [e.vmax || '', along ? 1 : 0, (e.via || []).join(), (e.rad || []).join()].join('/') : '')).join(';')].join('|');
     let all = memo.get(game); if (!all) memo.set(game, all = new Map()); if (all.has(key)) return all.get(key); if (all.size > 400) all.clear();
     const len = line.cars * spec.carLength, al = RA.alignment(game, stops, line.mode, len / 2 + 10), zones = RA.curveZones(al.curves, spec), sections = RA.sectionSpeeds(al, zones, spec, E), at = [0];
     // 終着駅の手前は、信号(減速・注意)でも速度が落ちる。信号の間隔は route.js の _signals と同じ

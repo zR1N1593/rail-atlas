@@ -9,6 +9,16 @@
     rail:  { half: [[1.33, 0.95], [1.4, 1.1], [1.4, 3.15], [1.35, 3.39], [1.16, 3.56], [0.7, 3.65], [0, 3.68]], wall: [1.1, 3.15], win: [1.95, 2.88], doors: 4, base: STEEL, metal: 0.75, rough: 0.38, bands: [[1.52, 1.76, 1], [2.99, 3.1, 1]], cap: 0.5, seat: [0.12, 0.3, 0.2] },
     hsr:   { half: [[1.3, 0.32], [1.45, 0.6], [1.5, 1.15], [1.5, 3.02], [1.42, 3.27], [1.15, 3.47], [0.65, 3.58], [0, 3.62]], wall: [1.15, 3.02], win: [2.05, 2.66], doors: 2, base: WHITE, metal: 0.05, rough: 0.2, bands: [[1.5, 1.66, 1], [1.72, 1.77, 1]], cap: 8.5, seat: [0.16, 0.22, 0.36] },
   };
+  // 路線ごとの見た目(trains.js の body・band・face・doors)を、種類ごとの形に重ねる
+  const BODY = { steel: [STEEL, 0.75, 0.38], alumi: [[0.8, 0.83, 0.85], 0.7, 0.42], white: [[0.8, 0.81, 0.82], 0.05, 0.25], cream: [CREAM, 0.05, 0.3], black: [[0.045, 0.05, 0.056], 0.15, 0.25] };
+  const BAND = { wide: [[1.4, 1.86, 1], [2.99, 3.1, 1]], double: [[1.42, 1.55, 1], [1.65, 1.78, 1], [2.99, 3.1, 1]], low: [[1.16, 1.42, 1]], window: [[1.84, 2.97, 1]], none: [] }, GREEN = Object.assign([0.02, 0.27, 0.11], { mat: 'paint' });
+  const styleOf = function (mode, look, line) {
+    const S = { ...(STYLE[mode] || STYLE.rail) }, d = look ? RA.trainDefault(mode) : null; if (!look) return { S, band: line, face: null };
+    const own = look.color ? ((c) => [c.r, c.g, c.b])(new THREE.Color(look.color)) : line; let band = own;
+    if (look.body !== d.body) { if (BODY[look.body]) [S.base, S.metal, S.rough] = BODY[look.body]; else if (look.body === 'line') { S.base = own; S.metal = 0.05; S.rough = 0.3; band = [0.8, 0.8, 0.78]; } else if (look.body === 'two') { S.base = BODY.white[0]; S.metal = 0.05; S.rough = 0.3; } }
+    if (look.band !== 'normal') S.bands = BAND[look.band] || []; if (look.body === 'two') S.bands = [[S.wall[0], 1.8, 1], ...S.bands.filter((b) => b[0] > 1.8)];
+    if (look.doors !== d.doors) S.doors = look.doors; if (look.face === 'slant' && mode !== 'hsr') S.cap = 0.95; return { S, band, face: look.face };
+  };
   const DARK = [0.012, 0.014, 0.016], GREY = [0.11, 0.115, 0.12], ROOF = [0.3, 0.31, 0.32], GEAR = [0.055, 0.052, 0.048], IRON = [0.17, 0.16, 0.15], SILVER = [0.5, 0.52, 0.53];
   const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k], smooth = (a, b, t) => { t = RA.clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const uniq = (v) => [...v].sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > 1e-4);
@@ -71,8 +81,8 @@
 
   class Kit { // 1つの画面で共有する材質と形
     constructor(route, env) {
-      this.mode = route.mode; this.S = STYLE[route.mode] || STYLE.rail; this.cars = route.cars; this.L = route.spec.carLength; this.H = this.L / 2 - 0.25; this.night = env.time === 'night'; this.name = route.name || ''; this.css = route.color;
-      const c = new THREE.Color(route.color); this.color = [c.r, c.g, c.b]; this.variants = {}; const S = this.S, wet = env.weather === 'rain', envMap = scenery(env.time, wet), dim = this.night ? 0.8 : 1;
+      this.mode = route.mode; this.look = route.look || null; this.cars = route.cars; this.L = route.spec.carLength; this.H = this.L / 2 - 0.25; this.night = env.time === 'night'; this.name = route.name || ''; this.g = false;
+      const c = new THREE.Color(route.color), st = styleOf(this.mode, this.look, [c.r, c.g, c.b]); this.S = st.S; this.color = st.band; this.css = '#' + new THREE.Color(...st.band).getHexString(); this.faceKind = st.face || { metro: 'door', tram: 'wide' }[this.mode] || 'two'; this.variants = {}; const S = this.S, wet = env.weather === 'rain', envMap = scenery(env.time, wet), dim = this.night ? 0.8 : 1;
       const steel = (x, w, high) => { const r = RA.random(3); x.fillStyle = high ? '#808080' : '#f4f4f4'; x.fillRect(0, 0, w, w); for (let i = 0; i < 420; i++) { const v = high ? 90 + r() * 80 : 222 + r() * 33; x.fillStyle = `rgba(${v},${v},${v},${S.metal > 0.3 ? 0.3 : 0.06})`; x.fillRect(0, r() * w, w, 0.5 + r() * 1.5); } };
       const body = RA.pattern(2, steel, { rough: S.rough * (wet ? 0.7 : 1), metal: S.metal, bump: S.metal > 0.3 ? 0.25 : 0.05, envMap, env: dim * (S.metal > 0.3 ? 1 : 0.6) }); body.vertexColors = true;
       const std = (o) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, envMap, ...o }), face = this._face(route), atlas = this._atlas();
@@ -108,12 +118,12 @@
         m.strokeStyle = '#30363b'; m.lineWidth = 5; m.beginPath(); m.moveTo(500, v(0.51)); m.lineTo(430, v(0.63)); m.stroke();
         m.strokeStyle = 'rgba(60,66,72,.5)'; m.lineWidth = 2; for (const t of [0.13, 0.4]) { m.beginPath(); m.moveTo(0, v(t)); m.lineTo(N, v(t)); m.stroke(); }
       } else {
-        const px = (x) => (1.5 - x) / 3 * N, py = (y) => (3.75 - y) / 2.85 * N, rr = (a, b, c, d, q) => (x) => x.roundRect(px(b), py(d), px(a) - px(b), py(c) - py(d), q), tram = this.mode === 'tram', metro = this.mode === 'metro', lo = tram ? 1.72 : metro ? 2.0 : 1.92;
-        if (tram) shape(rr(-1.5, 1.5, 0.9, 1.62, 0), css, 0.3); else shape(rr(-1.5, 1.5, metro ? 1.45 : 1.5, metro ? 1.8 : 1.78, 0), css, 0.35);
-        if (!tram) shape((x) => { for (const s of [-1, 1]) { x.moveTo(px(s * 1.5), py(1.7)); x.lineTo(px(s * 1.12), py(1.7)); x.lineTo(px(s * 1.27), py(3.3)); x.lineTo(px(s * 1.5), py(3.3)); x.closePath(); } }, css, 0.35); // 窓の脇へ立ち上がる帯
+        const px = (x) => (1.5 - x) / 3 * N, py = (y) => (3.75 - y) / 2.85 * N, rr = (a, b, c, d, q) => (x) => x.roundRect(px(b), py(d), px(a) - px(b), py(c) - py(d), q), tram = this.mode === 'tram', metro = this.faceKind === 'door' && !tram, one = ['wide', 'slant'].includes(this.faceKind), low = S.bands.filter((b) => b[2] && b[0] < 1.86), side = low.length > 0, lo = tram ? 1.72 : metro ? 2.0 : 1.92;
+        if (tram && S.bands.length) shape(rr(-1.5, 1.5, 0.9, 1.62, 0), css, 0.3); else for (const b of low) shape(rr(-1.5, 1.5, b[0], Math.min(b[1], 1.86), 0), css, 0.35);
+        if (!tram && side) shape((x) => { for (const s of [-1, 1]) { x.moveTo(px(s * 1.5), py(1.7)); x.lineTo(px(s * 1.12), py(1.7)); x.lineTo(px(s * 1.27), py(3.3)); x.lineTo(px(s * 1.5), py(3.3)); x.closePath(); } }, css, 0.35); // 窓の脇へ立ち上がる帯
         shape(rr(-1.27, 1.27, lo - 0.1, tram ? 3.4 : 3.5, 60), '#0a0c0e', 0.16); // 黒い前面
         const sky = m.createLinearGradient(0, py(3.1), 0, py(lo)); sky.addColorStop(0, '#1d2a31'); sky.addColorStop(0.45, '#121a1f'); sky.addColorStop(1, '#0a0f12');
-        const panes = tram ? [[-1.2, 1.2]] : [[-1.19, 0.34], [0.46, 1.19]]; for (const [a, b] of panes) shape(rr(a, b, lo, 3.12, 26), sky, 0.04);
+        const panes = tram || one ? [[-1.2, 1.2]] : [[-1.19, 0.34], [0.46, 1.19]]; for (const [a, b] of panes) shape(rr(a, b, lo, 3.12, 26), sky, 0.04);
         if (metro) { m.strokeStyle = '#3a4146'; m.lineWidth = 4; m.strokeRect(px(1.2), py(3.2), px(0.42) - px(1.2), py(1.12) - py(3.2)); shape(rr(1.08, 1.13, 1.7, 1.86, 4), '#8b9297', 0.3); } // 非常扉
         m.strokeStyle = '#2f363a'; m.lineCap = 'round'; for (const [a, b] of panes) { m.lineWidth = 9; m.beginPath(); m.moveTo(px((a + b) / 2), py(lo - 0.03)); m.lineTo(px(a + 0.14), py(2.62)); m.stroke(); m.lineWidth = 5; m.beginPath(); m.moveTo(px(a + 0.2), py(lo + 0.16)); m.lineTo(px(a + 0.1), py(2.92)); m.stroke(); }
         for (const x of [m, g]) { x.fillStyle = '#050505'; x.fillRect(px(0.62), py(3.42), px(-0.62) - px(0.62), py(3.17) - py(3.42)); x.fillStyle = x === g ? '#c87a20' : '#ffb04a'; x.textAlign = 'center'; x.textBaseline = 'middle'; fit(x, this.name, 380, 66); x.fillText(this.name, px(0), py(3.29)); }
@@ -124,13 +134,13 @@
       return { map: texture(map), rough: texture(rough, false), glow: texture(glow) };
     }
     arc(y) { const P = this.S.half; let all = 0, at = null; for (let i = P.length - 1; i > 0; i--) { const d = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (at === null && y >= P[i - 1][1]) at = all + d * (P[i][1] - y) / (P[i][1] - P[i - 1][1] || 1); all += d; } return at === null ? 1 : at / all; } // 屋根の中央から測った割合
-    paintAt(y) { const b = this.S.bands.find((q) => y > q[0] && y < q[1]); if (!b) return this.mode === 'tram' && y < 0.7 ? this.color : this.S.base; const c = b[2] ? [...this.color] : [0.8, 0.8, 0.78]; c.mat = 'paint'; return c; }
+    paintAt(y) { if (this.g && y > 1.88 && y < 1.97) return GREEN; const b = this.S.bands.find((q) => y > q[0] && y < q[1]); if (!b) return this.mode === 'tram' && y < 0.7 ? this.color : [...this.S.base]; const c = b[2] ? [...this.color] : [0.8, 0.8, 0.78]; c.mat = 'paint'; return c; }
 
-    variant(front, rear, panto) { const k = [front, rear, panto].join(); return this.variants[k] || (this.variants[k] = { near: this._car(front, rear, panto), far: this._far(front, rear) }); }
+    variant(front, rear, panto, green = false) { const k = [front, rear, panto, green].join(); this.g = green; return this.variants[k] || (this.variants[k] = { near: this._car(front, rear, panto), far: this._far(front, rear) }); }
 
     _layout(front, rear) { // 扉・窓・壁の範囲。前後の顔がある側は短くする
       const { S, H, L, mode } = this, hsr = mode === 'hsr', a = front ? -H + S.cap : -H, b = rear ? H - S.cap : H, D = [], W = [];
-      const w = hsr ? 0.45 : 0.65, top = hsr ? 3 : 3, bottom = 1.14, n = S.doors;
+      const w = hsr ? 0.45 : 0.65, top = hsr ? 3 : 3, bottom = 1.14, n = this.g ? 2 : S.doors;
       if (hsr) { D.push(a + (front ? 1.1 : 1.4), b - (rear ? 1.1 : 1.4)); for (let z = D[0] + 1.6; z < D[1] - 1.5; z += 1.04) W.push([z, z + 0.62, ...S.win, 0.12]); }
       else {
         for (let k = 0; k < n; k++) D.push((k + 0.5) / n * (L - 2) - (L - 2) / 2); const gap = w + 0.66;
@@ -149,7 +159,7 @@
     quadZ(B, mat, p, q, a, b, col, n0, n1) { B.quad(mat, [...p, a], [...p, b], [...q, b], [...q, a], col, [n0, n0, n1, n1]); }
 
     _car(front, rear, panto) {
-      const { S, H, mode } = this, hsr = mode === 'hsr', tram = mode === 'tram', B = new Build(), X = S.half.find((p) => p[1] === S.wall[0])[0], { a, b, W, D } = this._layout(front, rear), color = (y) => this.paintAt(y), cuts = S.bands.flatMap((q) => [q[0], q[1]]).concat(1.35, 1.7), leaves = [], top = S.half[S.half.length - 1][1];
+      const { S, H, mode } = this, hsr = mode === 'hsr', tram = mode === 'tram', B = new Build(), X = S.half.find((p) => p[1] === S.wall[0])[0], { a, b, W, D } = this._layout(front, rear), color = (y) => this.paintAt(y), cuts = S.bands.flatMap((q) => [q[0], q[1]]).concat(1.35, 1.7, this.g ? [1.88, 1.97] : []), leaves = [], top = S.half[S.half.length - 1][1];
       this._shell(B, a, b);
       for (const s of [-1, 1]) {
         const x = s * X, holes = [...W, ...D];
@@ -159,13 +169,14 @@
           B.ring('paint', x, x - s * 0.09, h, GREY); B.box('paint', x + s * 0.015, h[2] - 0.02, (h[0] + h[1]) / 2, 0.07, 0.035, h[1] - h[0], SILVER); B.box('paint', x + s * 0.004, h[3] + 0.02, (h[0] + h[1]) / 2, 0.03, 0.022, h[1] - h[0] + 0.06, SILVER);
           if (!hsr) B.box('lamp', x + s * 0.008, 3.06, h[0] - 0.24, 0.03, 0.05, 0.07, [0.22, 0.03, 0.02]);
         }
+        if (this.g) for (const h of D) B.pane('paint', x + s * 0.008, [h[1] + 0.14, h[1] + 0.46, 2.05, 2.37], GREEN); // グリーン車の印
         // 外板の継ぎ目と乗務員扉
         for (const h of D) for (const z of [h[0] - 0.62, h[1] + 0.62]) if (z > a + 0.1 && z < b - 0.1 && !hsr) B.box('paint', x, 2.12, z, 0.006, 2.02, 0.008, mul(S.base, 0.3));
         for (const [on, e, z] of [[front, -1, a], [rear, 1, b]]) if (on && !hsr) { for (const d of [0.18, 0.82]) B.box('paint', x, 2.05, z - e * d, 0.008, 1.85, 0.014, DARK); B.rod('paint', [x + s * 0.035, 1.35, z - e * 0.93], [x + s * 0.035, 2.4, z - e * 0.93], 0.013, SILVER, 5); }
         // 客室の内張り、座席、仕切り
         B.panel('inside', x - s * 0.1, a, b, 1.14, S.wall[1], holes, () => [0.8, 0.8, 0.76]);
         const zone = [a + 0.4, ...D.flatMap((h) => [h[0] - 0.14, h[1] + 0.14]), b - 0.4];
-        for (let i = 0; i < zone.length; i += 2) { const l = zone[i + 1] - zone[i], z = (zone[i] + zone[i + 1]) / 2; if (l < 0.8) continue; if (hsr) { for (let q = zone[i] + 0.5; q < zone[i + 1] - 0.3; q += 1.04) { B.box('inside', s * 0.85, 1.62, q, 0.95, 0.14, 0.45, S.seat); B.box('inside', s * 0.85, 2.0, q + 0.24, 0.95, 0.8, 0.12, mul(S.seat, 1.25)); } } else { B.box('inside', s * (X - 0.36), 1.52, z, 0.48, 0.16, l, S.seat); B.box('inside', s * (X - 0.17), 1.83, z, 0.12, 0.48, l, mul(S.seat, 1.3)); for (const q of [zone[i], zone[i + 1]]) { B.box('inside', s * (X - 0.36), 1.85, q, 0.5, 0.95, 0.03, [0.6, 0.6, 0.56]); B.rod('inside', [s * (X - 0.62), 1.14, q], [s * (X - 0.62), 3.2, q], 0.017, [0.75, 0.77, 0.78], 5); } } }
+        for (let i = 0; i < zone.length; i += 2) { const l = zone[i + 1] - zone[i], z = (zone[i] + zone[i + 1]) / 2; if (l < 0.8) continue; if (hsr || this.g) { for (let q = zone[i] + 0.5; q < zone[i + 1] - 0.3; q += 1.04) { B.box('inside', s * 0.85, 1.62, q, 0.95, 0.14, 0.45, S.seat); B.box('inside', s * 0.85, 2.0, q + 0.24, 0.95, 0.8, 0.12, mul(S.seat, 1.25)); } } else { B.box('inside', s * (X - 0.36), 1.52, z, 0.48, 0.16, l, S.seat); B.box('inside', s * (X - 0.17), 1.83, z, 0.12, 0.48, l, mul(S.seat, 1.3)); for (const q of [zone[i], zone[i + 1]]) { B.box('inside', s * (X - 0.36), 1.85, q, 0.5, 0.95, 0.03, [0.6, 0.6, 0.56]); B.rod('inside', [s * (X - 0.62), 1.14, q], [s * (X - 0.62), 3.2, q], 0.017, [0.75, 0.77, 0.78], 5); } } }
         B.box('lamp', s * 0.5, S.wall[1] + 0.06, (a + b) / 2, 0.16, 0.03, b - a - 1, [1, 0.97, 0.88]);
         // 扉(開く部分)
         const L2 = new Build(), R2 = new Build(); for (const h of D) { const z = (h[0] + h[1]) / 2, w = (h[1] - h[0]) / 2; for (const [G, e] of [[L2, -1], [R2, 1]]) {
@@ -190,7 +201,7 @@
       B.box('paint', 0, 0.82, z - 0.12, 0.24, 0.26, 0.4, GEAR); for (const x of [-0.7, 0.7]) B.rod('paint', [x, 0.95, z], [x * 0.9, 0.72, z - 0.25], 0.03, DARK, 5);
     }
     _cap(B) { // 平らな顔(前面は -z 側)。角を丸め、上を少し後ろへ倒す
-      const { S, H, mode } = this, tram = mode === 'tram', zf = -H - 0.12, back = -H + S.cap, P = [], N = 18, rake = tram ? 0.42 : mode === 'metro' ? 0.2 : 0.14;
+      const { S, H, mode } = this, tram = mode === 'tram', zf = -H - 0.12, back = -H + S.cap, P = [], N = 18, rake = this.faceKind === 'slant' ? 0.75 : tram ? 0.42 : this.faceKind === 'door' ? 0.2 : 0.14;
       S.half.forEach((p, i) => { if (i) { const q = S.half[i - 1], n = Math.max(1, Math.round((p[1] - q[1]) / 0.2)); for (let k = 1; k < n; k++) P.push([q[0] + (p[0] - q[0]) * k / n, q[1] + (p[1] - q[1]) * k / n]); } P.push(p); });
       for (const y of S.bands.flatMap((q) => [q[0], q[1]])) if (!P.some((p) => Math.abs(p[1] - y) < 1e-4)) P.push([1.4, y].map((v, i) => (i ? v : S.half.find((p) => p[1] === S.wall[0])[0]))); P.sort((p, q) => p[1] - q[1]);
       const lean = (y) => rake * smooth(1.7, 3.7, y) + 0.16 * smooth(3.2, 3.7, y), depth = (x, y, w) => { const u = Math.min(1, Math.abs(x) / (w || 1)); return zf + 0.09 * u * u + 0.2 * u ** 7 + lean(y); };
@@ -249,12 +260,13 @@
     _far(front, rear) { // 遠く用: 窓と扉は板だけ
       const { S, H, L, mode } = this, hsr = mode === 'hsr', B = new Build(), X = S.half.find((p) => p[1] === S.wall[0])[0], { a, b, W, D } = this._layout(front, rear); this._shell(B, a, b);
       const lit = this.night, glassAt = (h, s) => B.pane(lit ? 'lamp' : 'paint', s * (X + 0.012), h, lit ? [0.85, 0.8, 0.66] : [0.03, 0.04, 0.045]);
-      for (const s of [-1, 1]) { B.panel('body', s * X, a, b, ...S.wall, [], (y) => this.paintAt(y), S.bands.flatMap((q) => [q[0], q[1]]).concat(1.35, 1.7)); for (const h of W) glassAt(h, s); for (const h of D) { if (!hsr) { B.pane('paint', s * (X + 0.006), [h[0], h[0] + 0.03, h[2], h[3]], GREY); B.pane('paint', s * (X + 0.006), [h[1] - 0.03, h[1], h[2], h[3]], GREY); } glassAt([h[0] + 0.12, h[1] - 0.12, 2, 2.85], s); } }
+      for (const s of [-1, 1]) { B.panel('body', s * X, a, b, ...S.wall, [], (y) => this.paintAt(y), S.bands.flatMap((q) => [q[0], q[1]]).concat(1.35, 1.7, this.g ? [1.88, 1.97] : [])); for (const h of W) glassAt(h, s); for (const h of D) { if (!hsr) { B.pane('paint', s * (X + 0.006), [h[0], h[0] + 0.03, h[2], h[3]], GREY); B.pane('paint', s * (X + 0.006), [h[1] - 0.03, h[1], h[2], h[3]], GREY); } glassAt([h[0] + 0.12, h[1] - 0.12, 2, 2.85], s); } }
       for (const [on, e] of [[front, -1], [rear, 1]]) { B.turn = -e; if (on) { if (hsr) this._nose(B); else this._cap(B); } else B.box('paint', 0, 2.1, -H - 0.1, 2.5, 2.3, 0.2, mul(GREY, 0.5)); B.turn = 1; }
       const bz = L / 2 - 3.2; for (const z of [-bz, bz]) B.box('paint', 0, 0.45, z, 2.0, 0.6, 2.9, GEAR); if (!hsr) { B.box('paint', 0, 0.7, 0, 2.4, 0.55, 2 * bz - 4, mul(GREY, 0.8)); B.box('paint', 0, S.half[S.half.length - 1][1] + 0.12, 0, 1.7, 0.36, 3.4, ROOF); }
       return { parts: B.meshes(), leaves: [] };
     }
     plates(i) { // 車両番号と行き先表示器(両側)
+      this.g = !!this.look && this.look.greenCars.includes(i);
       const { a, b, D } = this._layout(i === 0, i === this.cars - 1), X = this.S.half.find((p) => p[1] === this.S.wall[0])[0] + 0.007, B = new Build(), n = this.cars + 1, k = this.mode === 'hsr' ? 0.55 : 0;
       const put = (row, s, z, y, w, h) => { const v0 = 1 - (row + 1) / n, v1 = 1 - row / n, q = s > 0 ? -1 : 1, x = s * X; B.quad('plate', [x, y - h / 2, z - q * w / 2], [x, y - h / 2, z + q * w / 2], [x, y + h / 2, z + q * w / 2], [x, y + h / 2, z - q * w / 2], [1, 1, 1], null, ((c) => [[0.5 - c, v0], [0.5 + c, v0], [0.5 + c, v1], [0.5 - c, v1]])(Math.min(0.5, w / h / 16))); };
       for (const s of [-1, 1]) { const d = D[D.length > 2 ? 1 : 0]; put(0, s, d[1] + 0.36 + k * 0.4, 2.74, 0.56, 0.14); put(i + 1, s, D[D.length - 1][1] + 0.4, this.mode === 'hsr' ? 1.95 : 1.34, 0.56, 0.07 * 1.0); }
@@ -265,11 +277,11 @@
   const kits = new WeakMap(); // 画面(scene)ごとに1つ
   RA.CarBody = class {
     constructor(scene, route, env) {
-      let own = kits.get(scene); if (!own) kits.set(scene, own = new Map()); const id = route.mode + "|" + route.color + "|" + route.name; let kit = own.get(id); if (!kit) own.set(id, kit = new Kit(route, env)); // 路線ごとに色と行先表示が違う
+      let own = kits.get(scene); if (!own) kits.set(scene, own = new Map()); const id = route.mode + "|" + route.color + "|" + route.name + "|" + route.cars + JSON.stringify(route.look || null); let kit = own.get(id); if (!kit) own.set(id, kit = new Kit(route, env)); // 路線ごとに色と行先表示が違う
       this.kit = kit; this.route = route; this.cars = []; this.doors = []; this.parts = []; this.tick = 0;
       const n = route.cars, day = kit.mats.day;
       for (let i = 0; i < n; i++) {
-        const front = i === 0, rear = i === n - 1, panto = n < 3 ? front : i % 3 === 1, V = kit.variant(front, rear, panto), g = new THREE.Group(), lod = new THREE.LOD(), near = new THREE.Group(), far = new THREE.Group(), set = [];
+        const front = i === 0, rear = i === n - 1, panto = n < 3 ? front : i % 3 === 1, V = kit.variant(front, rear, panto, !!route.look && route.look.greenCars.includes(i)), g = new THREE.Group(), lod = new THREE.LOD(), near = new THREE.Group(), far = new THREE.Group(), set = [];
         const add = (to, list) => { for (const [k, geo] of list) { const m = new THREE.Mesh(geo, day[k]); m.userData.kind = k; if (k === 'glass') m.renderOrder = 2; to.add(m); set.push(m); } };
         add(near, V.near.parts); add(near, kit.plates(i)); add(far, V.far.parts);
         for (const l of V.near.leaves) { const d = new THREE.Group(); add(d, l.parts); near.add(d); this.doors.push({ g: d, ...l }); }

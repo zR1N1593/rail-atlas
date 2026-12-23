@@ -37,7 +37,8 @@
       this._signs(); this._portals();
     }
     _home(s) { return this.route.kindAt(s) === 'tunnel' ? this.under : this.open; }
-    _zonesIn(a, b) { return this.route.zones.map((z) => ({ kind: z.kind, a: Math.max(a, z.from), b: Math.min(b, z.to) })).filter((z) => z.b - z.a > 0.01); }
+    _zonesIn(a, b) { const all = this._zones(a, b); return this.skip && this.skip.open ? this.skip.open(a, b).flatMap(([x, y]) => all.map((z) => ({ kind: z.kind, a: Math.max(z.a, x), b: Math.min(z.b, y) })).filter((z) => z.b - z.a > 0.01)) : all; } // 景色の路線は、先に描いた線路と重なる所を除く
+    _zones(a, b) { return this.route.zones.map((z) => ({ kind: z.kind, a: Math.max(a, z.from), b: Math.min(b, z.to) })).filter((z) => z.b - z.a > 0.01); }
     // その範囲にある軌道。同じ範囲のものをまとめて描く → [{ x, y, off: [s => 位置], real: 渡り線以外 }]
     _tracks(a, b) {
       const plan = this.route.plan, own = (s) => plan.own(s), by = new Map();
@@ -46,7 +47,7 @@
     }
     _chunk(i) {
       const a = i * CH, b = Math.min(this.route.length, a + CH), r = this.route, m = this.m, o = r.at(a), out = [], K = RA.shapes(), rnd = RA.random(i + 77);
-      if (b - a < 1 || (this.skip && this.skip(a, b))) return out;
+      if (b - a < 1) return out;
       for (const z of this._zonesIn(a, b)) {
         const g = new THREE.Group(), high = z.kind === 'viaduct' || z.kind === 'bridge', under = z.kind === 'tunnel'; (under ? this.under : this.open).add(g); out.push(g);
         const rib = (p, mat, x = z.a, y = z.b, step = 10) => g.add(RA.surface(r, x, y, p, mat, o, step)), boxes = new RA.Props(r, o), cube = (mat, s, off, y, w, h, l) => boxes.add(this.cube || (this.cube = Object.assign(new THREE.BoxGeometry(1, 1, 1), { userData: { shared: true } })), mat, s, off, y, { scale: [w, h, l] });
@@ -216,8 +217,8 @@
       for (const [i, gs] of this.chunks) if (!keep.has(i)) { gs.forEach((g) => this._drop(g)); this.chunks.delete(i); }
       for (const [d, i] of want) { if (!this.chunks.has(i)) { if (made >= 3) continue; const gs = this._chunk(i); this.chunks.set(i, gs); if (gs.length) made++; } for (const g of this.chunks.get(i)) if (g.userData.lod) { g.userData.lod[0].visible = d < 180; g.userData.lod[1].visible = d >= 180; } }
     }
-    update(sim, focus, ahead = RA.range.rail) {
-      const a = Math.max(0, Math.floor((focus - BEHIND) / CH)), b = Math.min(Math.ceil(this.route.length / CH) - 1, Math.floor((focus + ahead) / CH));
+    update(sim, focus, ahead = RA.range.rail, behind = BEHIND) {
+      const a = Math.max(0, Math.floor((focus - behind) / CH)), b = Math.min(Math.ceil(this.route.length / CH) - 1, Math.floor((focus + ahead) / CH));
       for (const [i, gs] of this.chunks) if (i < a || i > b) { gs.forEach((g) => this._drop(g)); this.chunks.delete(i); this.near.delete(i); }
       let made = 0;
       for (let i = Math.max(a, Math.floor(focus / CH)); i <= b && made < 2; i++) if (!this.chunks.has(i)) { this.chunks.set(i, this._chunk(i)); made++; }

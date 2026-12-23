@@ -22,7 +22,8 @@
     stations(g, r) {
       if (!g.stations.length) return none('まだ駅がありません。');
       const n = (s) => (r && r.stations[s.id]) || 0;
-      return `<table><tr><th>駅</th><th class="num">乗車/日</th></tr>${[...g.stations].sort((a, b) => n(b) - n(a)).map((s) =>
+      const odd = RA.interchanges(g).filter((x) => x.names.length > 1).length;
+      return `${odd ? `<div class="row"><button data-a="interchange">乗換駅の名前をそろえる(${odd}か所)</button></div>` : ''}<table><tr><th>駅</th><th class="num">乗車/日</th></tr>${[...g.stations].sort((a, b) => n(b) - n(a)).map((s) =>
         `<tr class="pick" data-station="${s.id}"><td>${RA.esc(s.name)}</td><td class="num">${s.built ? RA.num(n(s)) : '設計中'}</td></tr>`).join('')}</table>`;
     },
     money(g, r) {
@@ -95,6 +96,7 @@
       else if (d.a === 'save') { app.save(true); this.render(true); }
       else if (d.a === 'export') RA.saves.exportFile(app.game);
       else if (d.a === 'timetable') RA.openTimetable(app);
+      else if (d.a === 'interchange') RA.interchangeDialog(app);
       else if (d.a === 'clear') RA.clearDialog(app);
       else if (d.a === 'import') { const f = document.createElement('input'); f.type = 'file'; f.accept = '.save'; f.onchange = () => RA.openFile(app, f.files[0], app.game); f.click(); }
       else if (d.a === 'menu') app.exit();

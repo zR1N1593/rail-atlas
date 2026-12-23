@@ -17,7 +17,7 @@
     }
     // 地面を切り抜く線路を足す。ほかの路線の分も切り抜かないと、線路が地面に埋まる。skip(a, b) = その範囲の線路は描かない
     addTrack(route, skip = null) {
-      const at = new Map(), hide = new Map(), hidden = (s) => { if (!skip) return false; const k = Math.floor(s / 100); if (!hide.has(k)) hide.set(k, skip(k * 100, Math.min(route.length, k * 100 + 100))); return hide.get(k); };
+      const at = new Map(), hide = new Map(), hidden = (s) => { if (!skip) return false; if (skip.at) return skip.at(s); const k = Math.floor(s / 100); if (!hide.has(k)) hide.set(k, skip(k * 100, Math.min(route.length, k * 100 + 100))); return hide.get(k); };
       const cut = route.pts.map((p, i) => { // 切り抜く幅(5mごと)
         const s = i * 5; if (hidden(s) && (!i || hidden(s - 1))) return null;
         for (let a = Math.floor((p.x - 80) / CELL); a <= Math.floor((p.x + 80) / CELL); a++) for (let b = Math.floor((p.z - 80) / CELL); b <= Math.floor((p.z + 80) / CELL); b++) { const k = a + ',' + b; if (!at.has(k)) at.set(k, []); at.get(k).push(i); }

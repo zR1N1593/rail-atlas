@@ -30,12 +30,12 @@
       lines.push(l);
     }
     if (r.p < r.b.length && r.tag() !== 'LUI1') throw new Error('路線の一覧を正しく読めませんでした');
-    return { version, nodes, edges, stations, lines, ...extras(r, lines) };
+    const more = extras(r, lines); for (const [id, list] of more.faces) { const s = stations.get(id); if (s) s.faces = list; } return { version, nodes, edges, stations, lines, ...more };
   };
 
   // 目印つきの区画。長さの記録がないので、目印を探してから、その中身だけを読む。読めない区画は飛ばして unread に残す
   function extras(r, lines) {
-    const start = r.p, all = r.b, at = {}, out = { groups: [], order: null, unread: [] };
+    const start = r.p, all = r.b, at = {}, out = { groups: [], order: null, unread: [], faces: [] };
     for (let i = start; i + 4 <= all.length; i++) if (all[i] === 76 && all[i + 3] >= 48 && all[i + 3] <= 57 && all[i + 1] >= 65 && all[i + 1] <= 90 && all[i + 2] >= 65 && all[i + 2] <= 90) { const t = String.fromCharCode(...all.subarray(i, i + 4)); if (at[t] === undefined) at[t] = i + 4; }
     const read = (tag, fn) => { if (at[tag] === undefined) return; r.p = at[tag]; try { fn(); } catch (e) { out.unread.push(tag); } };
     const n = lines.length, ok = (c) => { if (!c) throw new Error(); };
@@ -46,6 +46,8 @@
     read('LWE1', () => { for (let c = r.u(); c > 0; c--) { const l = lines[r.u()]; ok(l); r.u(); r.u(); const t = [r.u(), r.u(), r.u()], h = [r.u(), r.u(), r.u()], w = l.offDay || [0, 0, 0, 0]; l.weekend = { trains: [t[0], w[0], w[1], t[1], t[2]], headway: [h[0], w[2], w[3], h[1], h[2]].map((v) => v / 60) }; } });
     read('LGR1', () => { const m = []; for (let c = r.u(); c > 0; c--) m.push([r.u(), r.u()]); const names = new Map(); for (let c = r.u(); c > 0; c--) names.set(r.u(), r.str()); for (const [i, g] of m) { ok(lines[i]); lines[i].group = g; if (!out.groups.some((q) => q.id === g)) out.groups.push({ id: g, name: names.get(g) || lines[i].name }); } });
     read('LOR1', () => { const o = []; for (let c = r.u(); c > 0; c--) o.push(r.u()); ok(o.length <= n && new Set(o).size === o.length && o.every((i) => lines[i])); lines.forEach((l, i) => { if (!o.includes(i)) o.push(i); }); out.order = o; });
+    // 駅ごとの、線路 [何本目か, ホームのある側(1=左, 2=右)]
+    read('LFC1', () => { const o = []; for (let c = r.u(); c > 0; c--) { const id = r.u(), list = []; for (let m = r.u(); m > 0; m--) { const t = r.u(), side = r.u(); ok(t < 64 && (side === 1 || side === 2)); list.push([t, side]); } o.push([id, list]); } out.faces = o; });
     r.p = all.length; out.sections = Object.keys(at);
     return out;
   }

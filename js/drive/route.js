@@ -5,8 +5,8 @@
     constructor(game, line, { reverse = false, terrain = RA.flatTerrain, water = null, proj = null } = {}) {
       const stops = [...line.stops];
       if (reverse) stops.reverse();
-      this.name = line.name; this.color = line.color; this.mode = line.mode; this.cars = line.cars;
-      const spec = this.spec = RA.vehicles[line.mode];
+      this.lineId = line.id; this.name = line.name; this.color = line.color; this.mode = line.mode; this.cars = line.cars;
+      const spec = this.spec = RA.specOf(line); this.look = RA.trainOf(line); // 路線ごとの車両(trains.js)
       this.terrain = terrain;
       this.trainLength = line.cars * spec.carLength;
       this.half = this.trainLength / 2 + 10; // ホーム半分
@@ -28,7 +28,7 @@
       this.fly = stops.slice(1).map((id, i) => ((game.edges[RA.edgeKey(stops[i], id, line.mode)].fly) || []).map(([t, v]) => [stops[i] < id ? t : 1 - t, v]));
       // 高さの細かい変化(あれば)。[[0〜1の位置, 段], ...] を進行方向にそろえる
       this.lv = stops.slice(1).map((id, i) => { const e = game.edges[RA.edgeKey(stops[i], id, line.mode)]; return !e.lv ? null : stops[i] < id ? e.lv : e.lv.map(([t, v]) => [1 - t, v]).reverse(); });
-      this._sample(al, levels, water);
+      this._sample(al, levels, water, game, line);
       this.zones = this._zones();
       // 渡り線は急な曲線と同じ扱いで減速する
       const shift = this.plan.links.filter((l) => l.own).map((l) => { const d = Math.abs(this.plan.offset(l.a, l.s0) - this.plan.offset(l.b, l.s1)), L = l.s1 - l.s0; return { from: l.s0, to: l.s1, radius: L * L / (6 * d || 1) }; });
@@ -37,7 +37,25 @@
       this.limits = RA.speedLimits(RA.curveZones([...al.curves, ...shift].sort((a, b) => a.from - b.from), spec), this.sections, spec, this.half, this.length);
       this.signals = this._signals();
     }
-    _sample(al, levels, water) {
+    // 駅の先で分かれる路線があるとき、相手と線路が重ならない幅まで離れて走る。戻り値は、点ごとの横のずれ(分かれる所がなければ null)。
+    // 相手の路線も同じ計算をするので、足りない分を半分ずつ外へ寄る。split = 分かれ始めてから十分に離れるまでの範囲
+    _branch(game, line, al, n) {
+      const H = new Float32Array(n), plan = this.plan; this.split = []; if (!plan.away.length) return null;
+      const memo = al.proj.lines || (al.proj.lines = new Map()), at = (s) => { const i = RA.clamp(Math.round(s / STEP), 0, n - 1); let k = al.cum.findIndex((c) => c > i * STEP); if (k < 1) k = al.pts.length - 1; const t = RA.clamp((i * STEP - al.cum[k - 1]) / (al.cum[k] - al.cum[k - 1] || 1), 0, 1), a = al.pts[k - 1], b = al.pts[k]; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }; };
+      for (const w of plan.away) {
+        const st = this.all[w.k], dir = w.side ? 1 : -1, nb = this.all[w.k + dir]; if (!memo.has(w.line.id)) memo.set(w.line.id, RA.alignment(game, w.line.stops, w.line.mode, 60, 0, 0, al.proj)); const o = memo.get(w.line.id), c = at(st.c), near = o.pts.map((p, i) => [p, i]).filter(([p]) => Math.hypot(p.x - c.x, p.z - c.z) < 2500);
+        const gap = (p) => { let m = Infinity; for (const [q, i] of near) { const b = o.pts[i + 1]; if (!b) continue; const dx = b.x - q.x, dz = b.z - q.z, t = RA.clamp(((p.x - q.x) * dx + (p.z - q.z) * dz) / (dx * dx + dz * dz || 1), 0, 1); m = Math.min(m, Math.hypot(p.x - q.x - dx * t, p.z - q.z - dz * t)); } return m; };
+        const seg = plan.segs[w.side ? w.k : w.k - 1], need = (seg.n - 1) * seg.gap / 2 + w.wide + 6, from = w.side ? st.to : st.from, limit = Math.max(0, Math.abs((w.side ? nb.from : nb.to) - from) - 60), v = []; let end = 0;
+        if (!w.sign) { const s = from + dir * Math.min(400, limit), p = at(s), p2 = at(s + 10); let b = null; for (const [q] of near) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (!b || d < b[0]) b = [d, q]; } w.sign = b && (b[1].x - p.x) * -(p2.z - p.z) + (b[1].z - p.z) * (p2.x - p.x) > 0 ? -1 : 1; } // 相手がいるのと反対の側へ寄る
+        for (let q = 0; q <= Math.min(1500, limit); q += STEP) { const s = from + dir * q, d = gap(at(s)); end = q; if (d >= need) break; const [A, B] = plan.span(s), j = w.side ? w.k : w.k - 1, a = plan.offset(-seg.own, s, j), b = plan.offset(seg.n - 1 - seg.own, s, j), half = (b - a) / 2, mid = Math.abs((A + B) / 2 - (a + b) / 2); v.push(Math.max(0, (half + Math.max(half, w.wide) + 6 - d) / 2 - mid)); } // まだ広がっている途中は、その幅で考える
+        // 寄せた分は、5mで10cmずつゆっくり戻す。駅の端ではちょうど0から始める
+        const room = Math.floor(limit / STEP), wide = v.concat(new Array(Math.max(0, Math.min(90, room - v.length))).fill(0)); for (let i = 1; i < wide.length; i++) wide[i] = Math.max(wide[i], wide[i - 1] - 0.1); for (let i = wide.length - 2; i >= 0; i--) wide[i] = Math.max(wide[i], wide[i + 1] - 0.1); for (let i = 0; i < wide.length; i++) wide[i] = Math.min(wide[i], i * 0.15, (wide.length - 1 - i) * 0.15);
+        const soft = wide.map((_, i) => { let a = 0, m = 0; for (let k = Math.max(0, i - 8); k <= i + 8; k++) { a += k < wide.length ? wide[k] : 0; m++; } return a / m * Math.min(1, i / 12); });
+        soft.forEach((h, i) => { const k = Math.round((from + dir * i * STEP) / STEP); if (k >= 0 && k < n) H[k] = h * w.sign; }); this.split.push([Math.min(from, from + dir * end), Math.max(from, from + dir * end)]);
+      }
+      return H;
+    }
+    _sample(al, levels, water, game, line) {
       const n = Math.floor(al.length / STEP) + 1, pts = this.pts = [];
       for (let i = 0, k = 0; i < n; i++) {
         const s = i * STEP;
@@ -46,8 +64,9 @@
         pts.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
       }
       // 線形は線路の束の中心。そこから自分の列車が通る軌道へ横にずらす(逆向きに走っても、線路の場所は変わらない)
-      const base = pts.map((p) => ({ x: p.x, z: p.z })), plan = this.plan;
-      pts.forEach((p, i) => { const a = base[Math.max(0, i - 2)], b = base[Math.min(n - 1, i + 2)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, o = p.own = plan.own(i * STEP), [L, R] = plan.span(i * STEP), v = o - (L + R) / 2; p.x0 = p.x; p.z0 = p.z; p.x += -(b.z - a.z) / l * v; p.z += (b.x - a.x) / l * v; p.L = L - o; p.R = R - o; });
+      const base = pts.map((p) => ({ x: p.x, z: p.z })), plan = this.plan, hold = this._branch(game, line, al, n);
+      pts.forEach((p, i) => { const a = base[Math.max(0, i - 2)], b = base[Math.min(n - 1, i + 2)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, o = p.own = plan.own(i * STEP), [L, R] = plan.span(i * STEP), [DL, DR] = plan.drawn(i * STEP), v = o - (L + R) / 2 + (hold ? hold[i] : 0); p.x0 = p.x; p.z0 = p.z; p.x += -(b.z - a.z) / l * v; p.z += (b.x - a.x) / l * v; p.L = DL - o; p.R = DR - o; });
+      for (const [a, b] of this.split) for (let i = Math.max(0, Math.ceil(a / STEP + 0.01)); i < b / STEP && i < n; i++) pts[i].split = true; // 別の路線と分かれていく途中
       this._profile(levels, water); this._turn();
     }
     _turn() { // 点の並びから、向きと勾配を出す
@@ -78,7 +97,7 @@
     apart(o, when = () => true) {
       const P = this.pts, n = P.length, near = this._beside(o), plus = new Array(n).fill(0), minus = new Array(n).fill(0); let most = 0;
       near.forEach((q, i) => {
-        if (!q || q.same || Math.abs(q.dy) > 4.5 || !when(P[i], o.pts[q.j])) return; const need = o._outer(q.j, q.side) + this._outer(i, -q.side * q.dir) - q.x * q.side; if (need <= 0.3) return;
+        if (!q || q.same || P[i].split || o.pts[q.j].split || Math.abs(q.dy) > 4.5 || !when(P[i], o.pts[q.j])) return; /* 分かれていく途中は _branch が間隔を決めている */  const need = o._outer(q.j, q.side) + this._outer(i, -q.side * q.dir) - q.x * q.side; if (need <= 0.3) return;
         most = Math.max(most, need); const to = q.side * q.dir > 0 ? plus : minus; for (let k = Math.max(0, i - 14); k <= Math.min(n - 1, i + 14); k++) to[k] = Math.max(to[k], need);
       });
       if (!most) return 0;
@@ -96,7 +115,7 @@
         if (best === null) return null; const m = o.pts[best], x = (c.x - Q[best].x) * Math.cos(m.h) + (c.z - Q[best].z) * Math.sin(m.h);
         // 横へ離す前の間隔。向こうの線形の一番近い線分から、右を正として測る
         let was = Infinity, w0 = 0; for (let j = Math.max(1, best - 5); j <= Math.min(Q.length - 1, best + 5); j++) { const A = o.pts[j - 1], B = o.pts[j], ux = B.x0 - A.x0, uz = B.z0 - A.z0, l = ux * ux + uz * uz || 1, t = RA.clamp(((p.x0 - A.x0) * ux + (p.z0 - A.z0) * uz) / l, 0, 1), dx = p.x0 - A.x0 - ux * t, dz = p.z0 - A.z0 - uz * t, d = Math.hypot(dx, dz); if (d < was) { was = d; w0 = dz * ux - dx * uz; } }
-        return { j: best, x, side: Math.sign(w0) || Math.sign(x) || 1, dir: Math.cos(m.h - p.h) > 0 ? 1 : -1, dy: p.y - m.y, same: was < 1.6 };
+        return { j: best, x, side: Math.sign(w0) || Math.sign(x) || 1, dir: Math.cos(m.h - p.h) > 0 ? 1 : -1, dy: p.y - m.y, same: was < 1.6 && !(p.split && m.split) };
       });
     }
     _outer(i, side) { // 束の中心から、side(右が1)の側で空けておく幅

@@ -18,8 +18,39 @@
     const own = RA.ownIndex(pos.length), o = pos[own];
     return { n: pos.length, own, offs: pos.map((p) => p - o), platforms: raw.map((p) => ({ l: p.l - o, r: p.r - o, left: p.left, right: p.right })) };
   };
+  // 線路ごとの、ホームのある側 [[何本目か, 1=左・2=右], ...] → 断面。使えなければ null
+  RA.platformsOf = function (n, faces) {
+    if (!faces || !faces.length || n < 1) return null; const at = new Set(); for (const [t, side] of faces) { if (t >= n) return null; at.add(side === 1 ? t : t + 1); } let s = ''; for (let i = 0; i <= n; i++) s += (at.has(i) ? 'P' : '') + (i < n ? 'T' : ''); return s;
+  };
+  // 停まる線路 used(左から何本目か)にだけホームが面する断面。となり合う2本が停まるなら、その間の島式にする
+  RA.platformsFor = function (n, used) {
+    if (n < 2) return 'PT'; if (n === 2) return 'PTTP'; const at = new Array(n + 1).fill(false); // at[i] = i 本目の左にホームがあるか
+    for (let i = 0; i < n; i++) { if (!used.has(i) || at[i]) continue; if (i + 1 < n && used.has(i + 1)) { at[i + 1] = true; i++; } else if (i === 0) at[0] = true; else if (i === n - 1) at[n] = true; else at[used.has(i - 1) ? i : i + 1] = true; }
+    let s = ''; for (let i = 0; i <= n; i++) s += (at[i] ? 'P' : '') + (i < n ? 'T' : ''); return s.includes('P') ? s : RA.defaultLayout(n);
+  };
   RA.hasFace = (shape, i) => shape.platforms.some((p) => p.left === i || p.right === i);
   const mirror = (s) => [...s].reverse().join('');
+
+  // Trainsworld から読み込んだ駅のホームを、列車が停まる線路に合わせて付け直す(以前の読み方で保存したゲーム用)
+  RA.fixPlatforms = function (game) {
+    const old = new Set(['TPTTPT', 'TTPTTP', 'PTTPTT', 'PTTPTTP', 'TTPTT']), way = (l, i) => { const a = game.station(l.stops[Math.max(0, i - 1)]), b = game.station(l.stops[Math.min(l.stops.length - 1, i + 1)]); return [(b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat]; }, at = new Map(); let n = 0;
+    for (const l of game.lines) if (l.run || l.plat) l.stops.forEach((id, i) => { const t = l.layouts && l.layouts[id], p = l.plat && l.plat[id]; if (!t || !old.has(t) || !p || (l.pass || []).includes(id)) return; if (!at.has(id)) at.set(id, []); const list = at.get(id); if (!list.some((q) => q.l === l)) list.push({ l, i, p, w: way(l, i), n: RA.layoutTracks(t) }); });
+    for (const [id, list] of at) for (const me of list) {
+      const used = new Set(); for (const o of list) { if (o.n !== me.n) continue; const same = o.w[0] * me.w[0] + o.w[1] * me.w[1] >= 0; for (const v of [o.p.out, o.p.back]) if (v !== undefined) used.add(same ? v : me.n - 1 - v); }
+      const t = RA.platformsFor(me.n, used); if (used.size && t !== me.l.layouts[id]) { me.l.layouts[id] = t; n++; }
+    }
+    return n;
+  };
+  // 駅の先で別の路線が分かれていくとき、その相手。side: 1=先の側, 0=手前の側
+  // → [{ line, next, tracks: 相手だけが使う駅の線路(進む向きに見て左から) }]
+  RA.branchesAt = function (game, line, stops, i, side, n) {
+    const id = stops[i], next = side ? stops[i + 1] : stops[i - 1], out = []; if (next === undefined) return out; const here = game.station(id), k = RA.edgeKey(id, next, line.mode), ang = (x) => { const e = game.edges[RA.edgeKey(id, x, line.mode)], v = e && e.via && e.via.length ? (id < x ? e.via[0] : e.via[e.via.length - 1]) : null, s = game.station(x), q = v ? { lon: v[0], lat: v[1] } : s, c = Math.cos(here.lat * Math.PI / 180); return Math.atan2((q.lon - here.lon) * c, q.lat - here.lat); }, a0 = ang(next);
+    for (const o of game.lines) {
+      if (o.id === line.id || o.mode !== line.mode) continue; const p = o.plat && o.plat[id]; if (!p || p.out === undefined || p.back === undefined) continue;
+      o.stops.forEach((x, j) => { if (x !== id) return; for (const d of [1, -1]) { const y = o.stops[j + d]; if (y === undefined || RA.edgeKey(id, y, o.mode) === k || Math.cos(ang(y) - a0) < 0.5) continue; const same = (d > 0) === !!side; out.push({ line: o, next: y, tracks: [p.out, p.back].map((t) => (same ? t : n - 1 - t)) }); } });
+    }
+    return out;
+  };
 
   RA.TrackPlan = class {
     constructor(route, game, line, stops, reverse) {
@@ -56,6 +87,12 @@
       S.forEach((st, i) => { const room = (j) => (S[j] ? Math.abs((j > i ? S[j].from - st.to : st.from - S[j].to)) : 0); st.throatA = i ? Math.min(THROAT, Math.max(5, room(i - 1) * 0.3)) : 0; st.throatB = i < S.length - 1 ? Math.min(THROAT, Math.max(5, room(i + 1) * 0.3)) : 0; });
       // 線路別で駅と区間の本数が違うとき、自分の線路どうしがつながるように番号をずらす [区間の始まり側, 終わり側]
       this.shift = this.segs.map((q, i) => [i, i + 1].map((k) => ((pair || run) && this.shapes[k].n !== q.n ? this.at[k] - q.lane : 0)));
+      // 駅より先の区間のほうが本数が少なく、余った線路が別の路線へ分かれていくなら、自分の線路へは合流させない(away)
+      this.away = []; if (run || line.plat) this.segs.forEach((q, i) => [[i, 1], [i + 1, 0]].forEach(([k, side]) => {
+        const sh = this.shapes[k]; if (sh.n <= q.n) return; const mine = new Set([this.at[k], this.atOpp[k]].map((r) => r + sh.own)); let best = null; for (const w of RA.branchesAt(game, line, stops, k, side, sh.n)) { const t = w.tracks.filter((x) => !mine.has(x)); if (t.length === 2 && (!best || t.length > best.tracks.length)) best = { ...w, tracks: t }; }
+        if (best) { const mid = (a) => a.reduce((x, y) => x + sh.offs[y], 0) / a.length, e = game.edges[RA.edgeKey(stops[k], best.next, line.mode)], m = (e && e.tracks) || 2; this.away.push({ k, side, line: best.line, tracks: new Set(best.tracks), sign: Math.sign(Math.round(mid([...mine]) - mid(best.tracks))), // 0 = 内側と外側に分かれている(左右は線形で決める)
+          wide: (m - 1) * GAP / 2 }); }
+      }));
       this.links = []; this._path(); this._extra(line, reverse); this._pieces();
     }
     segAt(s) { const S = this.stations; let i = 0; while (i < S.length - 2 && s > S[i + 1].c) i++; return i; }
@@ -122,7 +159,7 @@
     _pieces() { // 描く軌道の一覧 [{ r または link, from, to }]
       const S = this.stations, out = [], add = (r, from, to, i) => { if (to - from < 0.5) return; const l = out.find((p) => p.r === r && p.i === i && Math.abs(p.to - from) < 0.01); if (l) l.to = to; else out.push({ r, from, to, i }); };
       S.forEach((st, i) => {
-        const sh = this.shapes[i], a = -sh.own, b = sh.n - 1 - sh.own, fan = (q, i, e, shp, from, to) => { const d = this.shift[i][e], lo = -shp.own - d, hi = lo + shp.n - 1; for (let r = Math.min(lo, -q.own); r <= Math.max(hi, q.n - 1 - q.own); r++) add(r, from, to, d ? i : undefined); };
+        const sh = this.shapes[i], a = -sh.own, b = sh.n - 1 - sh.own, fan = (q, i, e, shp, from, to) => { const d = this.shift[i][e], lo = -shp.own - d, hi = lo + shp.n - 1; const gone = this.away.find((w) => w.k === i + e && w.side === (e ? 0 : 1)); for (let r = Math.min(lo, -q.own); r <= Math.max(hi, q.n - 1 - q.own); r++) if (!gone || !gone.tracks.has(r + d + shp.own)) add(r, from, to, d ? i : undefined); };
         for (let r = a; r <= b; r++) add(r, i ? st.from : 0, i < S.length - 1 ? st.to : this.end); const q = this.segs[i], nx = S[i + 1]; if (!q) return;
         fan(q, i, 0, sh, st.to, st.to + st.throatB); for (let r = -q.own; r <= q.n - 1 - q.own; r++) add(r, st.to + st.throatB, nx.from - nx.throatA);
         fan(q, i, 1, this.shapes[i + 1], nx.from - nx.throatA, nx.from);
@@ -131,6 +168,12 @@
       this.pieces = out;
     }
     pieceOffset(p, s) { return p.link ? this.linkOffset(p.link, s) : this.offset(p.r, s, p.i); }
+    // 実際に描く軌道の左端と右端。別の路線へ分かれていく線路は、駅の外では数えない
+    drawn(s) {
+      const [A, B] = this.span(s), i = this.segAt(s), a = this.stations[i], b = this.stations[i + 1]; if (!this.away.length || !b || s <= a.to || s >= b.from) return [A, B];
+      const near = s < a.to + a.throatB ? [i, 1] : s > b.from - b.throatA ? [i + 1, 0] : null, w = near && this.away.find((x) => x.k === near[0] && x.side === near[1]); if (!w) return [A, B];
+      const v = this.pieces.filter((p) => !p.link && p.from <= s && p.to >= s).map((p) => this.pieceOffset(p, s)); return v.length ? [Math.min(...v), Math.max(...v)] : [A, B];
+    }
     // その地点の軌道の左端と右端
     span(s) { const { q, k, u } = this._near(s), A = -q.own * q.gap, B = (q.n - 1 - q.own) * q.gap; if (!u) return [A, B]; const o = this.shapes[k].offs, a = A + (o[0] - A) * u, b = B + (o[o.length - 1] - B) * u; return [a, b]; }
   };

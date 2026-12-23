@@ -22,10 +22,11 @@
         <button class="primary" data-a="drive" style="width:100%;padding:9px">この路線を運転する</button>
         <p class="sub">${m.name}・${g.lineKm(l).toFixed(1)} km・${l.periods ? Math.max(...l.periods.trains) : tt.trains}編成${planned ? '・未着工の区間あり' : ''}</p>
         <table>${x ? row('利用者/日', RA.num(x.riders)) + row('運賃収入/日', RA.money(x.revenue)) + row('最混雑区間(ラッシュ時)', Math.round(x.maxCrowd * 100) + '%', x.maxCrowd > 1 ? 'bad' : '') : ''}
-          ${row('輸送力/時・片道', RA.num(60 / RA.peakHeadway(l) * l.cars * m.carCap) + '人')}${row('端から端まで', Math.round(tt.oneWay) + '分')}</table>
+          ${row('輸送力/時・片道', RA.num(60 / RA.peakHeadway(l) * RA.trainCapacity(l)) + '人')}${x && x.green ? row('グリーン車の利用者/日', RA.num(x.green)) : ''}${row('端から端まで', Math.round(tt.oneWay) + '分')}</table>
         ${RA.servicePanel(g, l)}
         <h3>運行</h3><div class="row"><button data-a="timetable">時刻表・ダイヤ</button><button data-a="auto-diagram">ダイヤを自動生成</button></div><div class="row">${l.periods ? '' : `<label>間隔 <input type="number" data-f="headway" min="${H.min}" max="${H.max}" value="${l.headway}"> 分</label>`}
-          <label><input type="number" data-f="cars" min="${m.cars[0]}" max="${m.cars[1]}" value="${l.cars}"> 両</label></div>
+</div>
+        <h3>車両</h3>${RA.trainPanel(g, l)}
         ${this._periods(l)}
         <div class="row"><label>未着工区間の構造 <select data-f="level">${Object.entries(RA.levels).map(([k, v]) => `<option value="${k}" ${k === l.level ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div>
         ${this._track(g, l)}${RA.speedPanel(g, l, this.speedOpen)}${RA.trackPanel(g, l, this.trackOpen)}
@@ -61,6 +62,7 @@
       if (d.line) app.select({ type: 'line', id: +d.line });
       else if (d.drop) app.do('dropStop', { id: sel.id, index: +d.drop });
       else if (d.a === 'timetable' || d.a === 'auto-diagram') RA.openTimetable(app, { [sel.type]: sel.id, tab: d.a === 'timetable' ? 'board' : 'auto' });
+      else if (d.a === 'train') RA.trainDialog(app, sel.id);
       else if (d.a === 'add-service') RA.addServiceDialog(app, sel.id);
       else if (d.a === 'close') app.select(null);
       else if (d.a === "drive") app.drive.ask(app.game.line(sel.id));

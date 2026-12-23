@@ -26,4 +26,24 @@
       if (this.stops[this.index] - this.u < 0.1) { this.u = this.stops[this.index]; this.v = 0; }
     }
   };
+  // 時刻表(diagram.js)の列車。時刻から位置が決まるので、早送りしてもずれない。q = 時刻表の1本, dir = route の進む向きなら1
+  RA.PlanTrain = class {
+    constructor(route, q, dir) {
+      Object.assign(this, { route, dir, length: route.trainLength, plan: q, active: false, u: 0, v: 0, dwell: 0 }); const n = q.stops.length, all = route.all;
+      this.keys = []; for (let k = 0; k < n; k++) if (!q.pass[k]) { const c = all[dir > 0 ? k : n - 1 - k].c; this.keys.push({ u: (dir > 0 ? c : route.length - c) + this.length / 2, a: q.arr[k] * 60, d: q.dep[k] * 60 }); } // 停車駅ごとの、先頭の位置と着発の時刻(秒)
+      this.from = this.keys[0].d - 60; this.to = this.keys[this.keys.length - 1].a + 40; this.keys[0].a = this.from;
+    }
+    get s() { return this.dir > 0 ? this.u : this.route.length - this.u; }
+    step(dt, time) {
+      if (time < this.from - 60) time += 86400; // 前の日の深夜の列車
+      if (!(this.active = time >= this.from && time <= this.to)) return; const K = this.keys; let i = 0; while (i < K.length - 1 && time >= K[i + 1].a) i++; const p = K[i], q = K[i + 1];
+      if (!q || time <= p.d) { const el = time - p.a, stay = (q ? p.d : this.to) - p.a; this.u = p.u; this.v = 0; this.dwell = el < stay / 2 ? el : 25 - (stay - el); return; }
+      const D = q.u - p.u, T = q.a - p.d, t = time - p.d, a = Math.max(0.65, 4 * D / (T * T) * 1.0001), v = (a * T - Math.sqrt(Math.max(0, a * a * T * T - 4 * a * D))) / 2, r = v / a; // 加速 → 一定の速さ → 減速
+      this.dwell = 0; if (t < r) { this.u = p.u + a * t * t / 2; this.v = Math.max(0.01, a * t); } else if (t > T - r) { this.u = q.u - a * (T - t) ** 2 / 2; this.v = Math.max(0.01, a * (T - t)); } else { this.u = p.u + v * r / 2 + v * (t - r); this.v = v; }
+    }
+  };
+  // その路線を走る、時刻表の列車すべて
+  RA.planTrains = function (diagram, route) {
+    const ids = route.all.map((x) => x.id), fwd = ids.join(), back = [...ids].reverse().join(), out = []; for (const q of diagram.trains) { if (q.line !== route.lineId) continue; const k = q.stops.join(); if (k === fwd) out.push(new RA.PlanTrain(route, q, 1)); else if (k === back) out.push(new RA.PlanTrain(route, q, -1)); } return out;
+  };
 })(window.RA = window.RA || {});

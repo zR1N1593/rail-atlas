@@ -1,8 +1,8 @@
 // 運転シミュレーション全体。描画には依存しない。
 (function (RA) {
   RA.Simulation = class {
-    // options: start(秒), weather, leader(先行列車), timetable, from(出発する駅。route.stations の番号)
-    constructor(route, { start = 36000, weather = 'clear', leader = false, timetable = null, from = 0 } = {}) {
+    // options: start(秒), weather, leader(先行列車), timetable, from(出発する駅。route.stations の番号), diagram(その日の時刻表。あれば、対向列車を時刻表どおりに走らせる)
+    constructor(route, { start = 36000, weather = 'clear', leader = false, timetable = null, from = 0, diagram = null } = {}) {
       this.route = route; this.from = from; this.events = new RA.Events(); this.time = start;
       this.train = new RA.Train(route.spec, route.trainLength, route.stations[from].s, this.events);
       if (weather === 'rain') this.train.adhesion = 0.88;
@@ -11,9 +11,10 @@
       this.service = new RA.Service(this, timetable);
       this.autopilot = new RA.Autopilot(this);
       this.leader = leader && timetable && route.stations.length > from + 2 ? new RA.OtherTrain(route, 1, from + 1, timetable.map((t) => (t.dep === null ? 0 : t.dep - 110))) : null;
-      this.oncoming = [];
-      const n = route.plan.segs.some((q) => q.n < 2) ? 0 : route.stations.filter((x) => !x.tail).length - 1; // 単線区間がある路線では、対向列車は出さない
+      this.diagram = diagram; this.oncoming = diagram ? RA.planTrains(diagram, route).filter((t) => t.dir < 0) : [];
+      const n = diagram || route.plan.segs.some((q) => q.n < 2) ? 0 : route.stations.filter((x) => !x.tail).length - 1; // 時刻表がないとき。単線区間がある路線では出さない
       for (let i = 0; i < n; i += Math.max(1, Math.ceil(n / 5))) this.oncoming.push(new RA.OtherTrain(route, -1, i));
+      for (const o of this.oncoming) o.step(0, this.time);
       this._signals();
     }
     _signals() { const L = this.leader; this.signalling.update(L && L.active ? [{ front: L.s, rear: L.s - L.length }] : []); }

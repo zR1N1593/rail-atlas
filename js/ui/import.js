@@ -34,7 +34,7 @@
       const every = pick.flatMap((l) => l.stops), lon = every.map((s) => s.lon), lat = every.map((s) => s.lat);
       app.select({ type: 'line', id: app.game.lines[app.game.lines.length - pick.length].id });
       app.view.map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 90, bottom: 110, left: 390, right: 340 }, maxZoom: 14, animate: false });
-      app.save(); app.toast(pick.length + '路線を読み込みました。次からは開始画面の「続きから」で開けます');
+      app.save(); const odd = RA.interchanges(g).filter((x) => x.names.length > 1).length; if (odd) setTimeout(() => RA.interchangeDialog(app), 400); app.toast(pick.length + '路線を読み込みました。次からは開始画面の「続きから」で開けます');
     });
     document.body.append(d); d.showModal();
   }

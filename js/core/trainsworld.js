@@ -104,6 +104,8 @@
     // 路線ごとに、実際に通る軌道を読む
     const ways = new Map(), good = (a) => (a || []).filter((s, i, b) => s !== b[i - 1] && tw.stations.get(s).x !== undefined);
     for (const l of seq) { const w = { out: RA.twWalk(tw, shapes, good(l.stops), l.path), back: RA.twWalk(tw, shapes, good(l.back), l.backPath) }; ways.set(l, w); }
+    const stopped = new Map(); // 駅ごとの、列車が停まる線路(線路の端 a から見て左から何本目か)
+    for (const l of seq) for (const [w, ids] of [[ways.get(l).out, good(l.stops)], [ways.get(l).back, good(l.back)]]) if (w) w.stops.forEach((s, i) => { if (!stopped.has(ids[i])) stopped.set(ids[i], new Set()); stopped.get(ids[i]).add(s.d ? s.lane : s.n - 1 - s.lane); });
     for (const l of seq) {
       const ids = l.stops.filter((s, i, a) => s !== a[i - 1] && tw.stations.get(s).x !== undefined); if (ids.length < 2) continue;
       const vias = [], levels = [], profiles = [], tracks = [], lens = [], rads = [], way = ways.get(l), run = {}; let km = 0, arrive, tram = 0, missing = 0;
@@ -133,18 +135,18 @@
       // 駅のホームが付く軌道から、断面と番線を決める(向こうの記録: ホームは軌道の左(2)か右(3))
       const layouts = {}, plat = {};
       ids.forEach((k, i) => {
-        const s = tw.stations.get(k), e = tw.edges[s.edge], n = e.tracks; if (!s.platforms) return;
+        const s = tw.stations.get(k), n = tw.edges[s.edge].tracks; if (!s.platforms) return;
         const fwd = way.out ? way.out.stops[i].d === 1 : (() => { const p = RA.twPath(tw, shapes, tw.stations.get(ids[i ? i - 1 : 0]), tw.stations.get(ids[i || 1])); return p ? p.legs[i ? p.legs.length - 1 : 0].d === 1 : true; })();
-        const L = new Set(s.platforms.filter((q) => q.side === 2).map((q) => q.track)), Rr = new Set(s.platforms.filter((q) => q.side === 3).map((q) => q.track)); let t = ''; for (let j = 0; j < n; j++) t += (L.has(j) ? 'P' : '') + 'T' + (Rr.has(j) ? 'P' : '');
-        const c = RA.checkLayout(fwd ? t : [...t].reverse().join('')); if (c.error) return;
+        // ホームが線路の左右どちらにあるかの記録から並びを決める。記録がなければ、どの線路に列車が停まるかで決める
+        const used = stopped.get(k) || new Set(s.platforms.map((q) => q.track)), t = RA.platformsOf(n, s.faces) || RA.platformsFor(n, used), c = RA.checkLayout(fwd ? t : [...t].reverse().join('')); if (c.error) return;
         const lane = (w, st, x) => { const j = w ? st.indexOf(k) : -1; return j < 0 ? undefined : x ? n - 1 - w.stops[j].lane : w.stops[j].lane; }, out = way.out ? way.out.stops[i].lane : undefined, back = lane(way.back, good(l.back), true);
-        if (n >= 3) layouts[k] = c.layout; if (out === undefined && back === undefined) return;
+        if (n >= 3 || c.layout !== RA.defaultLayout(n)) layouts[k] = c.layout; if (out === undefined && back === undefined) return;
         if (n >= 3 || out > 0 || back === 0) plat[k] = { ...(out === undefined ? {} : { out }), ...(back === undefined ? {} : { back }) };
       });
       const gap = km / (ids.length - 1), deep = levels.reduce((a, v, i) => a + (v === 'tunnel' ? lens[i] : 0), 0) / 1000, mode = tram > km * 500 ? 'tram' : gap > 15 ? 'hsr' : deep > km * 0.6 ? 'metro' : 'rail', group = tw.groups.find((q) => q.id === l.group);
       out.push({ name: l.name, color: l.color, mode, km, vias, levels, profiles, tracks, lens, rads, missing, layouts, plat, run, symbol: l.symbol || l.name.slice(0, 1), group: group ? group.name : null, cars: l.cars,
         periods: l.headway.some(Boolean) ? { trains: l.trains, headway: l.headway } : null, weekend: l.weekend || null,
-        stops: ids.map((k) => { const s = tw.stations.get(k); return { key: k, name: s.name, lon: s.lon, lat: s.lat }; }) });
+        stops: ids.map((k) => { const s = tw.stations.get(k); return { key: k, name: s.name, lon: s.lon, lat: s.lat, ...(s.length ? { len: s.length } : {}) }; }) });
     }
     return out;
   }
@@ -181,7 +183,7 @@
     const achievements = Object.entries(h.achievements || {}).map(([k, a]) => ({ label: label(k, a), day: Math.floor((+a.at || 0) / 86400) + 1 })).sort((a, b) => a.day - b.day);
     const mode = h.mode === 'sandbox' ? 'sandbox' : 'normal', cash = (+h.cash || 0) * Y;
     return { mode, cars: +h.fleet || 0, text: `${RA.dateOf(time)} ${Math.floor(time / 1440) + 1}日目・資金 ${RA.money(cash)}・初乗り ${fare.base}円・車両 ${N(h.fleet || 0)}両`,
-      values: { time, cash, loan: (+h.loan || 0) * Y, fare, history: history.slice(-365), ...(today ? { today } : {}), extra: { source: 'Trainsworld', release: String(h.release || ''), achievements } } };
+      values: { time, cash, loan: (+h.loan || 0) * Y, fare, history: history.slice(-365), ...(today ? { today } : {}), extra: { source: 'Trainsworld', platforms: 2, release: String(h.release || ''), achievements } } };
   };
   // 読み込む路線に合う開始地点。既存の都市の外まで路線が延びていれば、沿線の駅を拠点として足す(人口は仮の値)
   RA.cityFor = function (lines) {

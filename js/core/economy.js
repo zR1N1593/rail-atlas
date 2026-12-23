@@ -28,9 +28,8 @@
       const { a, b, mode } = RA.parseEdge(key);
       track += game.edgeKm(a, b, mode) * B.trackUpkeepPerKm;
     }
-    const need = game.carsNeeded((l) => l.builtStops);
     let trains = 0;
-    for (const m in need) trains += need[m] * RA.modes[m].upkeepCar;
+    for (const l of game.lines) if (l.builtStops.length > 1) trains += game.trainsFor(l, l.builtStops) * l.cars * RA.modes[l.mode].upkeepCar * RA.trainUpkeep(l);
     res.revenue *= scale;
     for (const id in res.lines) res.lines[id].revenue *= scale;
     res.upkeepParts = { track: track * scale, stations: game.stations.filter((s) => s.built).length * B.stationUpkeep * scale, trains: trains * scale };

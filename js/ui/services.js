@@ -6,7 +6,7 @@
       <div class="row"><button data-a="add-service">種別を追加</button></div>`;
   };
   RA.addServiceDialog = function (app, id) {
-    const g = app.game, b = g.line(id), loop = RA.isLoop(b.stops), n = b.stops.length, name = (x) => RA.esc(g.station(x).name), quad = RA.hasQuad(g, b), peak = Math.round(RA.peakHeadway(b)), C = RA.modes[b.mode].cars, H = RA.balance.headway;
+    const g = app.game, b = g.line(id), loop = RA.isLoop(b.stops), n = b.stops.length, name = (x) => RA.esc(g.station(x).name), quad = RA.hasQuad(g, b), peak = Math.round(RA.peakHeadway(b)), C = ((c) => [c.min, c.max])(RA.carLimit(g, b)), H = RA.balance.headway;
     const free = RA.kinds.find(([k]) => k === '快速' && !RA.services(g, b).some((x) => x.kind === k || x.name.endsWith(k))) || RA.kinds.find(([k]) => !RA.services(g, b).some((x) => x.kind === k || x.name.endsWith(k))) || RA.kinds[2];
     const stop = new Set(b.stops.filter((x) => !(b.pass || []).includes(x))), opt = (sel) => b.stops.map((x, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${name(x)}</option>`).join('');
     const d = document.createElement('dialog'); d.className = 'wide'; let from = 0, to = n - 1, named = false;
