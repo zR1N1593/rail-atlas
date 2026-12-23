@@ -106,6 +106,12 @@
       const p = new Set(l.pass || []); if (p.has(station)) p.delete(station); else p.add(station); if (p.size) l.pass = [...p]; else delete l.pass;
     },
     lineLane(g, { id, lane, pair }) { const l = g.line(id); delete l.run; if (lane !== undefined) { lane = RA.clamp(Math.round(+lane) || 0, -8, 8); if (lane) l.lane = lane; else delete l.lane; } if (pair !== undefined) { if (pair) l.pair = true; else delete l.pair; } },
+    // 環状線の終点(1周の区切り)を変える。station を省くと自動。同じ系統の環状線もそろえる
+    loopEnd(g, { id, station }) {
+      const l = g.line(id); if (!RA.isLoop(l.stops)) return '環状線ではありません'; if (station === undefined) station = RA.bestLoopEnd(g, l); if (!l.stops.includes(station)) return 'この駅は路線に含まれていません'; if (!RA.loopEnds(g, l).includes(station)) return '通過する種別がある駅は終点にできません';
+      const turn = (s) => { const k = s.indexOf(station); return RA.isLoop(s) && k > 0 ? [...s.slice(k, -1), ...s.slice(0, k), station] : s; };
+      for (const x of RA.loopMates(g, l)) { x.stops = turn(x.stops); x.builtStops = turn(x.builtStops); }
+    },
     lineTail(g, { id, end, on }) { const l = g.line(id); if (RA.isLoop(l.stops)) return '環状線には折り返し線を置けません'; l.tail = { ...(l.tail || {}), [end]: !!on }; if (!l.tail.start && !l.tail.end) delete l.tail; },
     flyover(g, { key, t, level }) { if (g.locked(g.edges[key])) return '開業した線路は変えられません'; return RA.bumpLevel(g, key, t, level) || undefined; },
     // 時間帯ごとの運転間隔。period を省くと、時間帯別のダイヤを作る・やめる
@@ -142,6 +148,7 @@
           ...(l.symbol ? { symbol: l.symbol.slice(0, 4) } : {}), ...(group ? { group } : {}), ...(l.periods ? { periods: l.periods } : {}), ...(l.weekend ? { weekend: l.weekend } : {}), ...(l.run && Object.keys(l.run).length ? { run: Object.fromEntries(Object.entries(l.run).map(([k, v]) => [k.split('>').map((x) => ids.get(+x)).join('>'), v])) } : {}), ...(l.lane ? { lane: l.lane } : {}), ...(l.pair ? { pair: true } : {}), ...(l.layouts ? { layouts: Object.fromEntries(Object.entries(l.layouts).map(([k, v]) => [ids.get(+k), v])) } : {}), ...(l.plat ? { plat: Object.fromEntries(Object.entries(l.plat).map(([k, v]) => [ids.get(+k), v])) } : {}) });
         g.lastAdded = g.lines[g.lines.length - 1].id;
       }
+      for (const l of g.lines.slice(-lines.length)) if (RA.isLoop(l.stops)) ops.loopEnd(g, { id: l.id }); // 環状線の終点を選ぶ
       if (built) g.buyFleet((l) => l.builtStops);
     },
     removeLine(g, { id }) { g.lines = g.lines.filter((l) => l.id !== id); },
@@ -195,6 +202,19 @@
     },
   };
 
+  // 同じ系統で、同じ駅を回る環状線(種別)。終点はまとめてそろえる
+  RA.loopMates = (g, l) => { const key = (x) => [...new Set(x.stops)].sort((a, b) => a - b).join(); return g.lines.filter((x) => x === l || (l.group && x.group === l.group && RA.isLoop(x.stops) && key(x) === key(l))); };
+  RA.loopEnds = (g, l) => { const M = RA.loopMates(g, l); return l.stops.slice(0, -1).filter((id) => !M.some((x) => (x.pass || []).includes(id))); }; // 終点にできる駅: 全種別が停まる駅
+  // 環状線の終点に向く駅: 前後の区間より線路が多い(折り返しや待避ができる)駅、ほかの路線が多く通る駅。同点なら今の終点
+  RA.bestLoopEnd = function (g, l) {
+    const S = l.stops.slice(0, -1), n = S.length, ok = new Set(RA.loopEnds(g, l)), al = RA.alignment(g, l.stops, l.mode, 100), tr = (a, b) => (g.edges[RA.edgeKey(a, b, l.mode)] || {}).tracks || 2; let best = S[0], top = -9;
+    S.forEach((id, i) => {
+      if (!ok.has(id)) return; const lay = l.layouts && l.layouts[id], more = lay ? RA.layoutTracks(lay) - Math.max(tr(S[(i + n - 1) % n], id), tr(id, S[(i + 1) % n])) : 0;
+      const other = new Set(g.lines.filter((x) => x !== l && !(l.group && x.group === l.group) && x.stops.includes(id) && !(x.pass || []).includes(id)).map((x) => x.group || 'l' + x.id)).size, bend = i > 0 && al.curves.some((c) => al.stationS[i] > c.from - 30 && al.stationS[i] < c.to + 30) ? 0.5 : 0, v = RA.clamp(more, 0, 2) * 3 + other - bend; // 曲線の途中の駅は避ける
+      if (v > top) { top = v; best = id; }
+    });
+    return best;
+  };
   RA.Game = class {
     static create(city, mode) {
       const g = new RA.Game();

@@ -20,7 +20,8 @@
 
     // b3dm は大半が属性表(防災情報など)なので、先頭だけ読んで形状の位置を調べ、そこだけ取り寄せる
     async function load(url, photos) {
-      const get = async (range) => { const r = await fetch(url, range ? { headers: { Range: 'bytes=' + range } } : undefined); if (!r.ok) throw new Error('HTTP ' + r.status); return { part: r.status === 206, buf: await r.arrayBuffer() }; };
+      const get = async (range) => { const r = await fetch(url, { headers: range ? { Range: 'bytes=' + range } : {}, signal: AbortSignal.timeout(60000) }); // 返事のない通信で読み込み全体が止まらないように
+        if (!r.ok) throw new Error('HTTP ' + r.status); return { part: r.status === 206, buf: await r.arrayBuffer() }; };
       let head; try { head = await get('0-1023'); } catch (e) { return { buf: (await get()).buf }; }
       if (!head.part) return { buf: head.buf };
       const dv = new DataView(head.buf); if (head.buf.byteLength < 28 || dv.getUint32(0, true) !== 0x6d643362) return { buf: (await get()).buf };

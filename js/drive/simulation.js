@@ -43,13 +43,9 @@
     return out;
   };
   // 出発できる駅の一覧(進む順。通過駅と終点は除く)。from は route.stations の番号。
-  // 環状線はどの駅からでも1周できるように、その駅で始まり、その駅で終わる並びの line を返す
+  // 環状線も同じ: 途中の駅から出たら、終点(並びの最初で最後の駅)まで走る。時刻表の列車と同じ区切り方
   RA.departures = function (line, reverse = false) {
-    const stops = reverse ? [...line.stops].reverse() : line.stops, end = stops.length - 1, pass = new Set(line.pass || []), loop = RA.isLoop(stops);
-    return stops.slice(0, end).filter((id, i) => i === 0 || !pass.has(id)).map((id, from) => {
-      if (!loop || from === 0) return { id, from, line };
-      const k = line.stops.indexOf(id);
-      return { id, from: 0, line: { ...line, stops: [...line.stops.slice(k, -1), ...line.stops.slice(0, k), id] } };
-    });
+    const stops = reverse ? [...line.stops].reverse() : line.stops, end = stops.length - 1, pass = new Set(line.pass || []);
+    return stops.slice(0, end).filter((id, i) => i === 0 || !pass.has(id)).map((id, from) => ({ id, from, line }));
   };
 })(window.RA = window.RA || {});

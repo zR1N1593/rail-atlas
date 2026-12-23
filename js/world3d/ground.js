@@ -1,41 +1,49 @@
 // 地面。近くは400m角のマスに標高の形をつけ、国内は航空写真、海外は道路・水面・緑地を描いた絵を貼る。遠くは粗い山並み。
 // 線路が地面を通る所(切土・盛土)は絵の透明部分として切り抜き、斜面は railway.js が作る。
 (function (RA) {
-  const CELL = 400, N = 32, PX = 512, NEAR = 1500, FAR = 24000;
+  const CELL = 400, N = 32, PX = 512, FINE = 1400, FAR = 24000;
   RA.GroundLayer = class {
     constructor(scene, route, env, src) {
       this.photo = new RA.PhotoSource(route.proj); this.tone = { day: 0.72, dusk: 0.95, night: 1.3 }[env.time]; // 写真の明るさ(写真は明るい日に撮ったものなので、昼は抑える)
       // 線路のすぐ近くのマスは細かい写真を使う
       this.close = new Set(); for (let i = 0; i < route.pts.length; i += 8) for (const a of [-260, 0, 260]) for (const b of [-260, 0, 260]) this.close.add(Math.floor((route.pts[i].x + a) / CELL) + ',' + Math.floor((route.pts[i].z + b) / CELL));
-      this.route = route; this.src = src; this.cells = new Map();
+      this.env = env; this.reach = 1500; this.route = route; this.src = src; this.cells = new Map();
       this.group = new THREE.Group(); scene.add(this.group);
       this.tree = this._treeGeometry(1); this.treeLow = this._treeGeometry(0); // 近くの木 / 遠くの木(面の数が約1/4)
       this.treeMat = this._treeMaterial();
       this.farMat = new THREE.MeshLambertMaterial({ vertexColors: true });
       const rural = this._rural = new THREE.Color(0x5f7a4a), town = this._town = new THREE.Color(0x98a08c); void rural; void town;
-      // 切り抜く幅(5mごと)
-      this.cut = route.pts.map((p, i) => {
-        const s = i * 5, k = route.kindAt(s);
-        if (k !== 'cut' && k !== 'ground') return null;
+      this.tracks = []; this.addTrack(route);
+    }
+    // 地面を切り抜く線路を足す。ほかの路線の分も切り抜かないと、線路が地面に埋まる。skip(a, b) = その範囲の線路は描かない
+    addTrack(route, skip = null) {
+      const at = new Map(), hide = new Map(), hidden = (s) => { if (!skip) return false; const k = Math.floor(s / 100); if (!hide.has(k)) hide.set(k, skip(k * 100, Math.min(route.length, k * 100 + 100))); return hide.get(k); };
+      const cut = route.pts.map((p, i) => { // 切り抜く幅(5mごと)
+        const s = i * 5; if (hidden(s) && (!i || hidden(s - 1))) return null;
+        for (let a = Math.floor((p.x - 80) / CELL); a <= Math.floor((p.x + 80) / CELL); a++) for (let b = Math.floor((p.z - 80) / CELL); b <= Math.floor((p.z + 80) / CELL); b++) { const k = a + ',' + b; if (!at.has(k)) at.set(k, []); at.get(k).push(i); }
+        const k = route.kindAt(s); if (k !== 'cut' && k !== 'ground') return null;
         const w = RA.corridor(route, s); return { l: w.outL, r: w.outR };
       });
+      this.tracks.push({ route, cut, at });
     }
+    _near(t, c) { return t.at.get(Math.round(c.x0 / CELL) + ',' + Math.round(c.z0 / CELL)) || []; } // そのマスの近くを通る点
     update(p, deep) {
-      this.group.visible = !deep; if (deep) return;
+      this.group.visible = !deep; if (deep) return; const NEAR = this.reach = RA.rangeFor(this.env).ground;
       let best = null, bd = NEAR;
       const ci = Math.floor(p.x / CELL), cj = Math.floor(p.z / CELL), R = Math.ceil(NEAR / CELL);
       for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) {
         const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, d = Math.hypot(x - p.x, z - p.z), k = i + ',' + j, c = this.cells.get(k);
-        if (d < bd && (!c || c.fresh || (c.painted < c.keys.length && this._loaded(c.keys) > c.painted))) { bd = d; best = { x, z, k, c }; }
+        if (d < bd && (!c || c.fresh || (c.low && d < FINE) || (c.painted < c.keys.length && this._loaded(c.keys) > c.painted))) { bd = d; best = { x, z, k, c }; }
       }
+      if (best && bd > FINE && (this.tick = (this.tick || 0) + 1) % 3 !== 1) best = null; // 遠い所は3コマに1回だけ
       if (best) {
-        if (!best.c) { const c = this._build(best.x, best.z, this.close.has(best.k)); this.cells.set(best.k, c); this.group.add(c.g); }
+        if (!best.c || (best.c.low && bd < FINE)) { const low = bd >= FINE + 100, c = this._build(best.x, best.z, !low && this.close.has(best.k), low); if (best.c) this._drop(best.c); this.cells.set(best.k, c); this.group.add(c.g); } // 遠い所は粗く作り、近づいたら作り直す
         else this._paint(best.c);
       }
       for (const c of this.cells.values()) if (c.trees) c.trees.geometry = Math.hypot(c.x - p.x, c.z - p.z) < 420 ? this.tree : this.treeLow;
       for (const [k, c] of this.cells) if (Math.hypot(c.x - p.x, c.z - p.z) > NEAR + 500) { this._drop(c); this.cells.delete(k); }
       this._farPhoto(p);
-      if (!this.farAt || Math.hypot(this.farAt.x - p.x, this.farAt.z - p.z) > 200) this._far(p);
+      if (!this.farAt || this.farAt.R !== NEAR || Math.hypot(this.farAt.x - p.x, this.farAt.z - p.z) > 200) this._far(p);
     }
     progress(p, R) { // [済み, 全体]
       let a = 0, b = 0; if (!this.group.visible) return [1, 1]; const n = Math.ceil(R / CELL), ci = Math.floor(p.x / CELL), cj = Math.floor(p.z / CELL);
@@ -63,21 +71,20 @@
       if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       g.setIndex(idx); return g;
     }
-    _build(x, z, close) {
-      const x0 = x - CELL / 2, z0 = z - CELL / 2, T = this.route.terrain, canvas = document.createElement('canvas'); canvas.width = canvas.height = close ? PX * 2 : PX;
+    _build(x, z, close, low = false) {
+      const x0 = x - CELL / 2, z0 = z - CELL / 2, T = this.route.terrain, canvas = document.createElement('canvas'); canvas.width = canvas.height = close ? PX * 2 : low ? PX / 2 : PX;
       const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
       let slope = 0, n = 0;
       const geo = this._grid(x0, z0, CELL / N, N, (a, b) => T.height(a, b), (c, h, s) => { slope += s; n++; c.push(1, 1, 1); });
       const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 })), g = new THREE.Group();
       g.add(mesh); g.position.set(x0, 0, z0);
-      const c = { x, z, x0, z0, g, mesh, tex, canvas, slope: slope / n, keys: this.src.keysAround({ x, z }, CELL / 2), painted: 0, trees: null, close, photo: null, fresh: false };
-      if (this.photo.enabled) this.photo.cover(x0, z0, x0 + CELL, z0 + CELL, close ? 18 : 16).then((l) => { c.got = true; if (l.length) { c.photo = l; c.fresh = true; } });
+      const c = { x, z, x0, z0, g, mesh, tex, canvas, slope: slope / n, keys: this.src.keysAround({ x, z }, CELL / 2), painted: 0, trees: null, close, low, photo: null, fresh: false };
+      if (this.photo.enabled) this.photo.cover(x0, z0, x0 + CELL, z0 + CELL, close ? 18 : low ? 15 : 16).then((l) => { c.got = true; if (l.length) { c.photo = l; c.fresh = true; } });
       this._paint(c); return c;
     }
     _paint(c) {
       const PX = c.canvas.width; c.fresh = false;
-      const x = c.canvas.getContext('2d', { willReadFrequently: true }), k = PX / CELL, X = (p) => (p.x - c.x0) * k, Y = (p) => (p.z - c.z0) * k;
-      const near = (q) => q.x > c.x0 - 60 && q.x < c.x0 + CELL + 60 && q.z > c.z0 - 60 && q.z < c.z0 + CELL + 60;
+      const x = c.canvas.getContext('2d', { willReadFrequently: !c.low }), k = PX / CELL, X = (p) => (p.x - c.x0) * k, Y = (p) => (p.z - c.z0) * k;
       x.globalCompositeOperation = 'source-over';
       x.fillStyle = c.slope > 0.12 ? '#6f8558' : '#98a08c'; x.fillRect(0, 0, PX, PX);
       const tiles = c.keys.map((q) => this.src.ready.get(q)).filter(Boolean); c.painted = this._loaded(c.keys);
@@ -86,7 +93,7 @@
       if (c.photo) {
         for (const t of c.photo) x.drawImage(t.img, X({ x: t.x0 }) - 0.5, Y({ z: t.z0 }) - 0.5, (t.x1 - t.x0) * k + 1, (t.z1 - t.z0) * k + 1);
         c.mesh.material.color.setScalar(this.tone); this._toned(c.mesh.material);
-        this._hideRails(c, x, tiles, X, Y, k);
+        if (!c.low) this._hideRails(c, x, tiles, X, Y, k);
       }
       x.strokeStyle = '#6c7075'; x.lineCap = x.lineJoin = 'round';
       for (const t of c.photo ? [] : tiles) for (const r of t.roads) {
@@ -95,14 +102,14 @@
         x.lineWidth = r.w * k; x.beginPath(); r.line.forEach((p, i) => (i ? x.lineTo(X(p), Y(p)) : x.moveTo(X(p), Y(p)))); x.stroke();
       }
       x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000';
-      const R = this.route, holes = [];
-      for (let i = 0; i + 1 < this.cut.length; i++) {
-        const a = this.cut[i], b = this.cut[i + 1]; if (!a || !b || !near(R.pts[i])) continue;
+      const holes = [];
+      for (const t of this.tracks) for (const i of this._near(t, c)) {
+        const R = t.route, a = t.cut[i], b = t.cut[i + 1]; if (!a || !b) continue;
         const s = i * 5, q = [R.at(s - 0.3, a.l), R.at(s + 5.3, b.l), R.at(s + 5.3, b.r), R.at(s - 0.3, a.r)]; holes.push(q);
         x.beginPath(); q.forEach((p, j) => (j ? x.lineTo(X(p), Y(p)) : x.moveTo(X(p), Y(p)))); x.fill();
       }
       c.tex.needsUpdate = true;
-      if (tiles.length) this._trees(c, x, tiles, holes);
+      if (tiles.length && !c.low) this._trees(c, x, tiles, holes);
       if (c.painted === c.keys.length) c.photo = null; // もう描き直さないので写真を手放す
     }
     // 写真に写った実在の線路を、まわりの色をぼかした地面でおおって目立たなくする
@@ -140,7 +147,8 @@
       }
       if (this._isYard(c, tiles)) for (const t of tiles) for (const l of t.rails) { y.lineWidth = 12 * k; y.beginPath(); path(l); y.stroke(); }
       // 線路のそば(高架の下も)には木を立てない
-      { const R = this.route; for (let i = 0; i + 1 < R.pts.length; i++) { const p = R.pts[i]; if (!inside(p) || p.d < -9) continue; const e = R.extent(i * 5), m = (e.l + e.r) / 2; y.lineWidth = (e.r - e.l + 8) * k; y.beginPath(); path([R.at(i * 5, m), R.at(i * 5 + 5, m)]); y.stroke(); } }
+      for (const t of this.tracks) for (const i of this._near(t, c)) { const R = t.route, p = R.pts[i]; if (p.d < -9) continue; const e = R.extent(i * 5), m = (e.l + e.r) / 2; y.lineWidth = (e.r - e.l + 8) * k; y.beginPath(); path([R.at(i * 5, m), R.at(i * 5 + 5, m)]); y.stroke(); }
+      for (const q of this.route.sites || []) if (inside(q)) { y.beginPath(); y.arc((q.x - c.x0) * k, (q.z - c.z0) * k, 7 * k, 0, 7); y.fill(); } // 駅舎の敷地
       for (const q of holes) { y.lineWidth = 3; y.beginPath(); path(q); y.fill(); y.stroke(); }
       const ok = y.getImageData(0, 0, M, M).data, px = x.getImageData(0, 0, S, S).data, rnd = RA.random(Math.round(c.x * 3 + c.z)), list = [], T = this.route.terrain, max = c.close ? 620 : 130, used = new Set();
       for (let n = 0; n < (c.close ? 6000 : 900) && list.length < max; n++) {
@@ -200,16 +208,17 @@
       const step = 150, n = 120, T = this.route.terrain, x0 = Math.round(p.x / step - n / 2) * step, z0 = Math.round(p.z / step - n / 2) * step, c = new THREE.Color(), sea = new THREE.Color(0x5d8aa3);
       const geo = this._grid(x0, z0, step, n, (a, b) => {
         const d = Math.hypot(a - p.x, b - p.z), h = T.far(a, b); // 近景と重なる所は沈めておく
-        return h - (d < 900 ? 80 : d < 1150 ? 80 - 70 * (d - 900) / 250 : d < 2000 ? 10 * (2000 - d) / 850 : 0);
+        const e = d - (this.reach - 1500); return h - (e < 900 ? 80 : e < 1150 ? 80 - 70 * (e - 900) / 250 : e < 2000 ? 10 * (2000 - e) / 850 : 0);
       }, (out, h, s) => { c.copy(this._town).lerp(this._rural, RA.clamp((s - 0.04) * 8, 0, 1)); if (h < 0.4 && s < 0.004) c.copy(sea); out.push(c.r, c.g, c.b); });
       if (this.farTex) { // 遠景にも粗い写真を貼る
         const q = geo.attributes.position, uv = geo.attributes.uv, f = this.farTex; for (let i = 0; i < q.count; i++) uv.setXY(i, (q.getX(i) + x0 - f.x) / FAR + 0.5, 0.5 - (q.getZ(i) + z0 - f.z) / FAR);
         geo.attributes.color.array.fill(1);
       }
       if (this.farMesh) { this.farMesh.geometry.dispose(); this.farMesh.geometry = geo; } else { this.farMesh = new THREE.Mesh(geo, this.farMat); this.group.add(this.farMesh); }
-      this.farMesh.position.set(x0, 0, z0); this.farAt = { x: p.x, z: p.z };
+      this.farMesh.position.set(x0, 0, z0); this.farAt = { x: p.x, z: p.z, R: this.reach };
     }
   };
   // 線路の敷地。l,r=平らな部分の端、outL,outR=斜面が地面に届く所(自分の軌道から右が正)
-  RA.corridor = (route, s) => { const e = route.extent(s), w = RA.clamp(Math.abs(route.at(s).d - 0.9) * 1.4, 1.5, 12); return { l: e.l, r: e.r, outL: e.l - w, outR: e.r + w }; };
+  RA.corridor = (route, s) => { const e = route.extent(s), w = RA.clamp(Math.abs(route.at(s).d - 0.9) * 1.4, 1.5, 12); const p = route.pts[RA.clamp(Math.round(s / 5), 0, route.pts.length - 1)], L = p.gl, R = p.gr; // となりに並ぶ線路がある側は、中間まで平ら
+    return { l: e.l, r: e.r, outL: L ? Math.min(e.l, e.L - L / 2) - 0.3 : e.l - w, outR: R ? Math.max(e.r, e.R + R / 2) + 0.3 : e.r + w, flatL: !!L, flatR: !!R }; };
 })(window.RA = window.RA || {});

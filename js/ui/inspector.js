@@ -31,7 +31,7 @@
         ${this._track(g, l)}${RA.speedPanel(g, l, this.speedOpen)}${RA.trackPanel(g, l, this.trackOpen)}
         <h3>停車駅</h3>${RA.isLoop(l.stops) ? '' : '<button data-a="extend-start">この先へ延ばす</button>'}
         <ul class="stops" style="--c:${l.color}">${l.stops.map((id, i) => `<li class="${(l.pass || []).includes(id) ? 'pass' : ''}"><span>${RA.esc(g.station(id).name)}${(l.pass || []).includes(id) ? ' <i class="sub">通過</i>' : ''}</span>${i && i < l.stops.length - 1 ? `<button data-pass="${id}" title="停車と通過を切り替える">${(l.pass || []).includes(id) ? '停車にする' : '通過'}</button>` : ''}<button data-plat="${i}" title="線路とホームの形、番線">ホーム</button><button data-drop="${i}" title="この駅を路線から外す" aria-label="${RA.esc(g.station(id).name)}を路線から外す">×</button></li>`).join('')}</ul>
-        ${RA.isLoop(l.stops) ? '<p class="sub">環状線</p>' : '<button data-a="extend-end">この先へ延ばす</button>'}
+        ${RA.isLoop(l.stops) ? `<div class="row"><label>環状線の終点 <select data-f="loop-end">${RA.loopEnds(g, l).map((id) => `<option value="${id}" ${id === l.stops[0] ? 'selected' : ''}>${RA.esc(g.station(id).name)}</option>`).join('')}</select></label><button data-a="loop-auto">おまかせ</button></div><p class="sub">1周の区切りの駅です。時刻表の列車はここで始まり、ここで終わります。</p>` : '<button data-a="extend-end">この先へ延ばす</button>'}
         <div class="row" style="margin-top:14px"><button class="danger" data-a="remove">路線を廃止</button><button data-a="close">閉じる</button></div>`;
     }
     _periods(l) {
@@ -66,6 +66,7 @@
       else if (d.a === "drive") app.drive.ask(app.game.line(sel.id));
       else if (d.a === 'remove') app.do(sel.type === 'line' ? 'removeLine' : 'removeStation', { id: sel.id });
       else if (d.a && /^(periods|weekend)-/.test(d.a)) { app.do('linePeriod', { id: sel.id, ...{ 'periods-on': {}, 'periods-off': { off: true }, 'weekend-on': { weekend: true }, 'weekend-off': { weekend: 'off' } }[d.a] }); this.render(true); }
+      else if (d.a === 'loop-auto') { app.do('loopEnd', { id: sel.id }); this.render(true); }
       else if (d.a === 'extend-start') app.tools.extend(sel.id, true);
       else if (d.a === 'extend-end') app.tools.extend(sel.id, false);
     }
@@ -74,6 +75,7 @@
       if (e.target.dataset.t) { RA.trackInput(this.app, this.app.game.line(this.app.selection.id), e.target, e.target.value); return this.render(true); }
       const f = e.target.dataset.f, v = e.target.value, app = this.app, sel = app.selection;
       if (sel.type === 'station') app.do('renameStation', { id: sel.id, name: v });
+      else if (f === 'loop-end') app.do('loopEnd', { id: sel.id, station: +v });
       else if (f === 'level') app.do('lineLevel', { id: sel.id, level: v });
       else if (f === 'period' || f === 'weekend') app.do('linePeriod', { id: sel.id, period: +e.target.dataset.i, headway: v, weekend: f === 'weekend' });
       else if (f === 'name' || f === 'color' || f === 'symbol') app.do('styleLine', { id: sel.id, [f]: v });

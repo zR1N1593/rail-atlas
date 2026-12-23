@@ -1,7 +1,7 @@
 // 運転モードの画面: 出発前の設定、操作、計器、結果
 (function (RA) {
   const HOURS = { day: 10, dusk: 17.5, night: 21 };
-  const KEYS = '<b>W / ↑</b> 力行側　<b>S / ↓</b> ブレーキ側　<b>X</b> ノッチを切る　<b>Space</b> 非常ブレーキ　<b>O</b> ドア　<b>H</b> 警笛　<b>Enter</b> ATS確認　<b>C</b> 視点　<b>M</b> 地図　<b>K</b> 自動運転　<b>T</b> 早送り　<b>P</b> 一時停止';
+  const KEYS = '<b>W / ↑</b> 力行側　<b>S / ↓</b> ブレーキ側　<b>X</b> ノッチを切る　<b>Space</b> 非常ブレーキ　<b>O</b> ドア　<b>H</b> 警笛　<b>Enter</b> ATS確認　<b>C</b> 視点　<b>M</b> 地図　<b>K</b> 自動運転　<b>T</b> 早送り　<b>V</b> 描画距離　<b>P</b> 一時停止';
   RA.Drive = class {
     constructor(app) { this.app = app; this.el = document.getElementById('drive'); this.running = false; }
 
@@ -11,10 +11,10 @@
       const opt = (n, list) => `<div class="row">${list.map(([v, t], i) => `<label class="opt"><input type="radio" name="${n}" value="${v}" ${i ? '' : 'checked'}>${t}</label>`).join('')}</div>`;
       d.innerHTML = `<form method="dialog"><h2><i class="swatch" style="background:${line.color}"></i>${RA.esc(line.name)}を運転</h2>
         <div id="q-load"></div><canvas id="q-profile" hidden></canvas><div id="q-legend" class="sub">地形を読み込んでいます…</div>
-        <h3>方向</h3>${opt('dir', RA.isLoop(line.stops) ? [['0', '右の並び順に1周'], ['1', '逆回りに1周']] : [['0', a + ' → ' + b], ['1', b + ' → ' + a]])}
-        <h3><label for="q-from">出発する駅</label></h3><select id="q-from" name="from"></select>
+        <h3>方向</h3>${opt('dir', RA.isLoop(line.stops) ? [['0', '次は ' + name(line.stops[1]) + ' の向き'], ['1', '次は ' + name(line.stops[line.stops.length - 2]) + ' の向き']] : [['0', a + ' → ' + b], ['1', b + ' → ' + a]])}
+        <h3><label for="q-from">出発する駅</label></h3><select id="q-from" name="from"></select>${RA.isLoop(line.stops) ? `<p class="sub">環状線の終点は ${a} です。途中の駅から出ると ${a} まで、${a} から出ると1周します。</p>` : ''}
         <h3>時間帯</h3>${opt('time', [['day', '昼'], ['dusk', '夕方'], ['night', '夜']])}<h3>天気</h3>${opt('weather', [['clear', '晴れ'], ['rain', '雨']])}
-        <h3>先行列車</h3>${opt('leader', [['', 'なし'], ['1', 'あり(信号に注意)']])}<h3>運転</h3>${opt('auto', [['', '自分で運転'], ['1', '自動運転を眺める']])}
+        <h3>描画距離</h3>${opt('range', RA.ranges.map((x, i) => [String(i), x.name]))}<p class="sub">遠くするほど、読み込みが増えて動きが重くなります。</p><h3>先行列車</h3>${opt('leader', [['', 'なし'], ['1', 'あり(信号に注意)']])}<h3>運転</h3>${opt('auto', [['', '自分で運転'], ['1', '自動運転を眺める']])}
         <div class="row" style="margin-top:16px"><button class="primary" value="go">乗務開始</button><button value="no">やめる</button></div></form>`;
       const from = d.querySelector('#q-from'), fill = () => { // 方向を変えても、選んだ駅はできるだけ残す
         const list = RA.departures(line, new FormData(d.querySelector('form')).get('dir') === '1'), keep = from.selectedIndex > 0 ? from.selectedOptions[0].dataset.id : null;
@@ -22,10 +22,11 @@
         from.selectedIndex = Math.max(0, list.findIndex((x) => String(x.id) === keep));
       };
       fill(); d.querySelectorAll('[name=dir]').forEach((x) => x.addEventListener('change', fill));
+      d.querySelector(`[name=range][value="${RA.ranges.indexOf(RA.range)}"]`).checked = true;
       document.body.append(d); d.showModal();
       const legend = d.querySelector("#q-legend"), map = new RA.LineProgress(d.querySelector("#q-load"), g, line, false);
       RA.prepareRoute(g, line, false, (a, b) => { map.set(a / b); legend.textContent = "地形を読み込んでいます… " + Math.round(a / b * 100) + "%(" + a + "/" + b + ")"; }).then((r) => { if (!d.open) return; d.querySelector("#q-load").remove(); d.querySelector("#q-profile").hidden = false; RA.drawProfile(d.querySelector("#q-profile"), r); legend.innerHTML = RA.profileLegend(r); }).catch((e) => { console.error(e); legend.textContent = "地形を読み込めませんでした"; });
-      d.addEventListener('close', () => { if (d.returnValue === 'go') { const f = Object.fromEntries(new FormData(d.querySelector('form'))); this.start(line, { reverse: f.dir === '1', from: +f.from, time: f.time, weather: f.weather, leader: !!f.leader, auto: !!f.auto }); } d.remove(); });
+      d.addEventListener('close', () => { if (d.returnValue === 'go') { const f = Object.fromEntries(new FormData(d.querySelector('form'))); RA.setRange(+f.range); this.start(line, { reverse: f.dir === '1', from: +f.from, time: f.time, weather: f.weather, leader: !!f.leader, auto: !!f.auto }); } d.remove(); });
     }
 
     async start(line, o) {
@@ -43,7 +44,7 @@
       this.el.hidden = false; document.getElementById('game').hidden = true;
       this.el.innerHTML = `<canvas id="d-canvas"></canvas><div id="d-top"><div><b id="d-line"></b><span id="d-clock"></span></div><div id="d-next"></div><button data-k="exit">地図に戻る</button></div>
         <div id="d-strip"><i id="d-pos"></i></div><div id="d-left"><div id="d-speed"></div><div id="d-limit"></div><table id="d-info"></table></div><div id="d-notch"></div>
-        <div id="d-ctl"><button data-k="s" aria-label="ブレーキ側へ">ブレーキ ▼</button><button data-k="w" aria-label="力行側へ">力行 ▲</button><button data-k="o">ドア</button><button data-k="enter">確認</button><button data-k="c">視点</button><button data-k="m" id="d-mapbtn">地図</button><button data-k="k" id="d-auto">自動運転</button><button data-k="t" id="d-fast">1倍速</button><button data-k=" " class="danger">非常</button><button data-k="help">操作</button></div>
+        <div id="d-ctl"><button data-k="s" aria-label="ブレーキ側へ">ブレーキ ▼</button><button data-k="w" aria-label="力行側へ">力行 ▲</button><button data-k="o">ドア</button><button data-k="enter">確認</button><button data-k="c">視点</button><button data-k="m" id="d-mapbtn">地図</button><button data-k="k" id="d-auto">自動運転</button><button data-k="v" id="d-range">描画距離</button><button data-k="t" id="d-fast">1倍速</button><button data-k=" " class="danger">非常</button><button data-k="help">操作</button></div>
         <div id="d-msg" role="status"></div><div id="d-help" hidden>${KEYS}</div><div id="d-credit">© OpenMapTiles © OpenStreetMap contributors ／ 標高: Mapzen Terrain Tiles (SRTM ほか)</div><div id="d-result" hidden></div>`;
       this.view = new RA.View3D(this.$('canvas'), sim, o);
       this.guide = new RA.Guide(this.el, sim);
@@ -69,7 +70,7 @@
     say(t) { const el = this.$('msg'); el.textContent = t; el.classList.add('show'); clearTimeout(this._t); this._t = setTimeout(() => el.classList.remove('show'), 4000); }
     key(e) {
       const map = { arrowup: 'w', arrowdown: 's' }; let k = e.key.toLowerCase(); k = map[k] || k;
-      if (e.ctrlKey || e.metaKey || !['w', 's', 'x', ' ', 'o', 'h', 'enter', 'c', 'm', 'k', 't', 'p', '1', '2', '3'].includes(k)) return;
+      if (e.ctrlKey || e.metaKey || !['w', 's', 'x', ' ', 'o', 'h', 'enter', 'c', 'm', 'k', 'v', 't', 'p', '1', '2', '3'].includes(k)) return;
       if (this.wait) { if (e.key !== 'Enter' && e.key !== ' ') e.preventDefault(); return; }
       if (!this.$('result').hidden) return;
       e.preventDefault(); e.stopPropagation();
@@ -82,6 +83,7 @@
       else if (k === 'x') { manual(); t.setHandle(0); } else if (k === ' ') { manual(); t.setHandle(t.ebHandle); } else if (k === 'o') sim.service.toggleDoors();
       else if (k === 'h') this.horn = true; else if (k === 'enter') sim.safety.acknowledge(); else if (k === 'c') this.view.setCamera((this.view.mode + 1) % 3); else if (k === 'm') this.map.next(); else if (k >= '1' && k <= '3') this.view.setCamera(+k - 1);
       else if (k === 'k') { sim.autopilot.enabled = !sim.autopilot.enabled; this.say(sim.autopilot.enabled ? '自動運転' : '手動運転'); } else if (k === 't') this.warp = { 1: 3, 3: 8, 8: 1 }[this.warp];
+      else if (k === 'v') { const r = RA.setRange((RA.ranges.indexOf(RA.range) + 1) % RA.ranges.length); this.say('描画距離: ' + r.name + '(建物は約' + (RA.rangeFor(this.view.env).city / 1000).toFixed(1) + 'kmまで)'); }
       else if (k === 'p') { this.paused = !this.paused; this.say(this.paused ? '一時停止中。P で再開' : '再開'); } else if (k === 'help') this.$('help').hidden = !this.$('help').hidden;
       else if (k === 'exit') this.stop(); else if (k === 'again') { const a = this.args; this.stop(); this.start(...a); }
     }

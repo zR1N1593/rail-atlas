@@ -2,7 +2,7 @@
 // 軌道の本数と位置、ホームの形は route.plan(trackplan.js)に従う。自分の列車が通る軌道が横位置 0。
 // 材質と部品の形は surface.js。近くの区間だけ砕石の粒や締結装置を足す(_detail)
 (function (RA) {
-  const CH = 100, AHEAD = 1700, BEHIND = 500, RUST = [0.74, 0.62, 0.53];
+  const CH = 100, BEHIND = 500, RUST = [0.74, 0.62, 0.53];
   const dots = (x, w, h) => { // 点字ブロック 30cm 角
     x.fillStyle = h ? '#555' : '#d9a514'; x.fillRect(0, 0, w, w); x.strokeStyle = h ? '#111' : '#8d6c12'; x.lineWidth = 5; x.strokeRect(0, 0, w, w);
     for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { const X = (i + 0.5) * w / 5, Y = (j + 0.5) * w / 5, g = x.createRadialGradient(X - 2, Y - 3, 4, X, Y, 17); g.addColorStop(0, h ? '#fff' : '#f0c23a'); g.addColorStop(0.62, h ? '#eee' : '#dfae1f'); g.addColorStop(1, h ? '#555' : '#a98212'); x.fillStyle = g; x.beginPath(); x.arc(X, Y, 17, 0, 7); x.fill(); }
@@ -65,7 +65,7 @@
           for (const t of T) rib((s) => t.off.flatMap((f) => { const x = f(s); return [null, [x - 1.25, -0.35, 0.7], [x - 1.25, -0.16], [x - 0.6, -0.16, 0.8], [x, -0.17, 0.9], [x + 0.6, -0.16, 0.8], [x + 1.25, -0.16], [x + 1.25, -0.35, 0.7]]; }), m.slab, t.x, t.y, 5);
         } else { // 切土・盛土: 平らな路盤と、地面に届く斜面
           rib(E((L, R) => [[L - 3.7, -0.8, 0.9], [L - 2.4, -0.44, 1], [L - 1.65, -0.24, 1], [R + 1.65, -0.24, 1], [R + 2.4, -0.44, 1], [R + 3.7, -0.8, 0.9]]), m.ballast, z.a, z.b, 5);
-          for (const e of [-1, 1]) rib((s) => { const w = RA.corridor(r, s), x = e < 0 ? w.l : w.r, y = e < 0 ? w.outL : w.outR, q = r.extent(s); return [[e < 0 ? q.L - 3.5 : q.R + 3.5, -0.76, 0.75], [x, -0.85, 0.85], [y, r.side(s, y) - 0.02], [y + e * 1.6, r.side(s, y + e * 1.6) - 0.15]]; }, m.slope, z.a, z.b, 5);
+          for (const e of [-1, 1]) rib((s) => { const w = RA.corridor(r, s), x = e < 0 ? w.l : w.r, y = e < 0 ? w.outL : w.outR, q = r.extent(s); if (e < 0 ? w.flatL : w.flatR) return [[e < 0 ? q.L - 3.5 : q.R + 3.5, -0.76, 0.75], [x, -0.85, 0.85], [y, -0.88], [y + e * 0.2, -0.9]]; return [[e < 0 ? q.L - 3.5 : q.R + 3.5, -0.76, 0.75], [x, -0.85, 0.85], [y, r.side(s, y) - 0.02], [y + e * 1.6, r.side(s, y + e * 1.6) - 0.15]]; }, m.slope, z.a, z.b, 5);
         }
         // 道床の盛り上がり(まくらぎの間まで砕石、レール際は鉄さび、中央は油で少し暗い)と、レール(さびた側面、磨かれた頭)
         const bed = [[-1.65, -0.215, 1.03], [-1.02, -0.2, 0.95], [-0.62, -0.225, RUST], [-0.45, -0.225, RUST], [-0.12, -0.215, [0.8, 0.77, 0.73]], [0.12, -0.215, [0.8, 0.77, 0.73]], [0.45, -0.225, RUST], [0.62, -0.225, RUST], [1.02, -0.2, 0.95], [1.65, -0.215, 1.03]];
@@ -200,7 +200,7 @@
       const Z = this.route.zones, r = this.route;
       Z.forEach((z, i) => {
         if (z.kind !== 'tunnel') return;
-        for (const s of [i > 0 ? z.from : null, i < Z.length - 1 ? z.to : null]) if (s !== null) {
+        for (const s of [i > 0 ? z.from : null, i < Z.length - 1 ? z.to : null]) if (s !== null && !(this.skip && this.skip(Math.floor(s / CH) * CH, Math.min(r.length, Math.floor(s / CH) * CH + CH)))) { // 線路を省く所には坑門も出さない
           const o = r.at(s), b = new RA.Props(r, o), top = Math.ceil(Math.max(7, 1.2 - o.d)), add = (w, h, l, c, y) => b.add(this._block(w, h, l), this.m.pole, s, c, y), g = new THREE.Group();
           const { L, R } = r.extent(s), W = Math.round((R - L + 6.6) * 10) / 10, C = (L + R) / 2; for (const c of [L - 9.2, R + 9.2]) add(12, top + 2, 0.8, c, top / 2 - 1);
           add(W, top - 5.4, 0.8, C, (5.4 + top) / 2); add(W + 26, 0.35, 1.3, C, top + 0.15);
@@ -209,7 +209,14 @@
       });
     }
     _drop(g) { g.traverse((m) => { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }); if (g.parent) g.parent.remove(g); }
-    update(sim, focus, ahead = AHEAD) {
+    // 景色の路線: p から far 以内の区間を、近い順に作る。環状線などで同じ路線が2か所を通っても、両方が見える
+    around(p, far) {
+      const r = this.route, want = []; for (let i = 0; i * CH < r.length; i++) { const q = r.pts[Math.min(r.pts.length - 1, i * CH / 5 + CH / 10)], d = Math.hypot(q.x - p.x, q.z - p.z); if (d < far) want.push([d, i]); }
+      want.sort((a, b) => a[0] - b[0]); const keep = new Set(want.map((w) => w[1])); let made = 0;
+      for (const [i, gs] of this.chunks) if (!keep.has(i)) { gs.forEach((g) => this._drop(g)); this.chunks.delete(i); }
+      for (const [d, i] of want) { if (!this.chunks.has(i)) { if (made >= 3) continue; const gs = this._chunk(i); this.chunks.set(i, gs); if (gs.length) made++; } for (const g of this.chunks.get(i)) if (g.userData.lod) { g.userData.lod[0].visible = d < 180; g.userData.lod[1].visible = d >= 180; } }
+    }
+    update(sim, focus, ahead = RA.range.rail) {
       const a = Math.max(0, Math.floor((focus - BEHIND) / CH)), b = Math.min(Math.ceil(this.route.length / CH) - 1, Math.floor((focus + ahead) / CH));
       for (const [i, gs] of this.chunks) if (i < a || i > b) { gs.forEach((g) => this._drop(g)); this.chunks.delete(i); this.near.delete(i); }
       let made = 0;
@@ -223,7 +230,7 @@
         const g = this.signals[i]; if (g.last === s.aspect) return; g.last = s.aspect;
         const lit = [[1], [3], [2, 3], [2]][s.aspect]; g.lamps.forEach((l, k) => l.mat.color.copy(l.on).multiplyScalar(lit.includes(k) ? 1 : 0.1));
       });
-      this.stationObjs.forEach((x) => { x.g.visible = Math.abs(x.st.c - focus) < 1500; const away = Math.max(0, x.st.from - focus, focus - x.st.to); for (const p of x.people) p.lod(away); const stop = sim.service.stops[x.st.index]; if (stop && x.people[x.mine]) x.people[x.mine].set(stop.waiting); });
+      this.stationObjs.forEach((x) => { x.g.visible = Math.abs(x.st.c - focus) < Math.max(1500, ahead - 200); const away = Math.max(0, x.st.from - focus, focus - x.st.to); for (const p of x.people) p.lod(away); const stop = sim.service.stops[x.st.index]; if (stop && x.people[x.mine]) x.people[x.mine].set(stop.waiting); });
     }
   };
 })(window.RA = window.RA || {});

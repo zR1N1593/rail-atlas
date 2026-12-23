@@ -45,11 +45,13 @@
         const t = (s - al.cum[k]) / (al.cum[k + 1] - al.cum[k]), a = al.pts[k], b = al.pts[k + 1];
         pts.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
       }
-      // 自分の列車が通る軌道へ横にずらす(渡り線や番線の分だけ線路が動く)
+      // 線形は線路の束の中心。そこから自分の列車が通る軌道へ横にずらす(逆向きに走っても、線路の場所は変わらない)
       const base = pts.map((p) => ({ x: p.x, z: p.z })), plan = this.plan;
-      pts.forEach((p, i) => { const a = base[Math.max(0, i - 2)], b = base[Math.min(n - 1, i + 2)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, o = p.own = plan.own(i * STEP), [L, R] = plan.span(i * STEP); p.x += -(b.z - a.z) / l * o; p.z += (b.x - a.x) / l * o; p.L = L - o; p.R = R - o; });
-      this._profile(levels, water);
-      let h = 0;
+      pts.forEach((p, i) => { const a = base[Math.max(0, i - 2)], b = base[Math.min(n - 1, i + 2)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, o = p.own = plan.own(i * STEP), [L, R] = plan.span(i * STEP), v = o - (L + R) / 2; p.x0 = p.x; p.z0 = p.z; p.x += -(b.z - a.z) / l * v; p.z += (b.x - a.x) / l * v; p.L = L - o; p.R = R - o; });
+      this._profile(levels, water); this._turn();
+    }
+    _turn() { // 点の並びから、向きと勾配を出す
+      const pts = this.pts, n = pts.length; let h = 0;
       pts.forEach((p, i) => { // 向き(北=0, 東=π/2)。連続するように巻き戻しを除く
         const a = pts[Math.max(0, i - 2)], b = pts[Math.min(n - 1, i + 2)];
         let d = Math.atan2(b.x - a.x, -(b.z - a.z)) - h;
@@ -62,13 +64,85 @@
     follow(main) {
       const P = this.pts, M = main.pts, C = 60, grid = new Map(), n = P.length, to = new Array(n).fill(null), key = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C);
       M.forEach((p, i) => { const k = key(p.x, p.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
-      P.forEach((p, i) => { let bd = 17; const a = Math.floor(p.x / C), b = Math.floor(p.z / C); for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (const j of grid.get(u + ',' + v) || []) { const q = M[j], d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd && Math.abs(Math.cos(q.h - p.h)) > 0.97 && Math.abs(q.y - p.y) < 16) { bd = d; to[i] = q.y - p.y; } } });
+      P.forEach((p, i) => { let bd = 45; const a = Math.floor(p.x / C), b = Math.floor(p.z / C); for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (const j of grid.get(u + ',' + v) || []) { const q = M[j], d = Math.hypot(q.x0 - p.x0, q.z0 - p.z0); if (d < bd && d < Math.max(17, (p.R - p.L + q.R - q.L) / 2 + 9) && Math.abs(Math.cos(q.h - p.h)) > 0.97 && Math.abs(q.y - p.y) < 16 && Math.abs(q.want - p.want) < 3) { bd = d; to[i] = q.y - p.y; } } });
       for (let i = 0; i < n;) { if (to[i] === null) { i++; continue; } let j = i; while (j < n && to[j] !== null) j++; if ((j - i) * STEP < 200) to.fill(null, i, j); i = j; } // たまたま近いだけの所は除く
       const R = 60, dy = to.map((v) => v || 0); let near = -1e9, last = 0; // 端では300mかけて元の高さへ戻す
       for (let i = 0; i < n; i++) { if (to[i] !== null) { near = i; last = to[i]; } else if (i - near < R) dy[i] = last * (1 - RA.smooth((i - near) / R)); }
       near = 1e9; for (let i = n - 1; i >= 0; i--) { if (to[i] !== null) { near = i; last = to[i]; } else if (near - i < R) { const v = last * (1 - RA.smooth((near - i) / R)); if (Math.abs(v) > Math.abs(dy[i])) dy[i] = v; } }
       P.forEach((p, i) => { p.y += dy[i]; p.d += dy[i]; }); P.forEach((p, i) => { const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2); p.g = (P[b].y - P[a].y) / ((b - a) * STEP) * 1000; });
       this.zones = this._zones(); return this;
+    }
+    // 並んで走る別の線路 o と重なる所では、横へ離す(景色として描く路線に使う)。駅ではホームの幅も空ける。
+    // 線路の束の中心がもともと同じなら、同じ線路なので動かさない。左右の順番は元のまま保つ。
+    // when(自分の点, o の点) が偽の所は動かさない。戻り値は動かした最大の幅
+    apart(o, when = () => true) {
+      const P = this.pts, n = P.length, near = this._beside(o), plus = new Array(n).fill(0), minus = new Array(n).fill(0); let most = 0;
+      near.forEach((q, i) => {
+        if (!q || q.same || Math.abs(q.dy) > 4.5 || !when(P[i], o.pts[q.j])) return; const need = o._outer(q.j, q.side) + this._outer(i, -q.side * q.dir) - q.x * q.side; if (need <= 0.3) return;
+        most = Math.max(most, need); const to = q.side * q.dir > 0 ? plus : minus; for (let k = Math.max(0, i - 14); k <= Math.min(n - 1, i + 14); k++) to[k] = Math.max(to[k], need);
+      });
+      if (!most) return 0;
+      const ease = (v) => { const r = 0.04 * STEP; for (let i = 1; i < n; i++) v[i] = Math.max(v[i], v[i - 1] - r); for (let i = n - 2; i >= 0; i--) v[i] = Math.max(v[i], v[i + 1] - r); const c = [0]; for (const x of v) c.push(c[c.length - 1] + x); return v.map((_, i) => { const a = Math.max(0, i - 12), b = Math.min(n, i + 13); return (c[b] - c[a]) / (b - a); }); };
+      const a = ease(plus), b = ease(minus); P.forEach((p, i) => { const v = a[i] - b[i]; p.x += Math.cos(p.h) * v; p.z += Math.sin(p.h) * v; });
+      this._turn(); return most;
+    }
+    // 点ごとに、並んで走る o の一番近い点 { j, x: o から見た横の位置(右が正), dir: 同じ向きなら1, side: 元の並びで o の右なら1・左なら-1, dy: 高さの差, same: 同じ線路 }。far がある点は、自分の路線の近くだけを見る
+    _beside(o) {
+      const wide = (r) => r._wide || (r._wide = Math.max(...r.pts.map((p) => p.R - p.L)) / 2 + 13), C = 60, reach = Math.max(45, wide(this) + wide(o)), ring = Math.ceil(reach / C), grid = new Map(), mid = (r, p) => { const m = (p.L + p.R) / 2; return { x: p.x + Math.cos(p.h) * m, z: p.z + Math.sin(p.h) * m }; }, Q = o.pts.map((p) => mid(o, p));
+      Q.forEach((q, j) => { const k = Math.floor(q.x / C) + ',' + Math.floor(q.z / C); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(j); });
+      return this.pts.map((p) => {
+        if (p.far === Infinity) return null; const c = mid(this, p), a = Math.floor(c.x / C), b = Math.floor(c.z / C); let best = null, bd = reach;
+        for (let u = a - ring; u <= a + ring; u++) for (let v = b - ring; v <= b + ring; v++) for (const j of grid.get(u + ',' + v) || []) { const d = Math.hypot(Q[j].x - c.x, Q[j].z - c.z); if (d < bd && Math.abs(Math.cos(o.pts[j].h - p.h)) > 0.97) { bd = d; best = j; } }
+        if (best === null) return null; const m = o.pts[best], x = (c.x - Q[best].x) * Math.cos(m.h) + (c.z - Q[best].z) * Math.sin(m.h);
+        // 横へ離す前の間隔。向こうの線形の一番近い線分から、右を正として測る
+        let was = Infinity, w0 = 0; for (let j = Math.max(1, best - 5); j <= Math.min(Q.length - 1, best + 5); j++) { const A = o.pts[j - 1], B = o.pts[j], ux = B.x0 - A.x0, uz = B.z0 - A.z0, l = ux * ux + uz * uz || 1, t = RA.clamp(((p.x0 - A.x0) * ux + (p.z0 - A.z0) * uz) / l, 0, 1), dx = p.x0 - A.x0 - ux * t, dz = p.z0 - A.z0 - uz * t, d = Math.hypot(dx, dz); if (d < was) { was = d; w0 = dz * ux - dx * uz; } }
+        return { j: best, x, side: Math.sign(w0) || Math.sign(x) || 1, dir: Math.cos(m.h - p.h) > 0 ? 1 : -1, dy: p.y - m.y, same: was < 1.6 };
+      });
+    }
+    _outer(i, side) { // 束の中心から、side(右が1)の側で空けておく幅
+      const p = this.pts[i], e = this.extent(i * STEP), m = (p.L + p.R) / 2, t = side > 0 ? p.R - m : m - p.L, w = side > 0 ? e.r - m : m - e.l; return w > t + 3.81 ? w : t + 2.9;
+    }
+    // となりに別の線路が並ぶ側では、間に斜面を作らず平らにつなぐ。gl, gr = 左右のとなりの軌道までの間隔
+    beside(o) {
+      const flat = (k) => k === 'cut' || k === 'ground', mark = (A, B) => A._beside(B).forEach((q, i) => {
+        if (!q || q.same || Math.abs(q.dy) > 1.5 || !flat(A.kindAt(i * STEP)) || !flat(B.kindAt(q.j * STEP))) return; const p = A.pts[i], m = B.pts[q.j], g = Math.abs(q.x) - (p.R - p.L) / 2 - (m.R - m.L) / 2, k = Math.sign(q.x) * q.dir > 0 ? 'gl' : 'gr'; if (g < 26) p[k] = Math.min(p[k] || Infinity, g);
+      });
+      mark(this, o); mark(o, this); return this;
+    }
+    // 景色として描く路線 list を、自分の路線と重ならないように並べる。自分の路線は動かさず、遠い方の路線を外へ動かす
+    arrange(list) {
+      const grid = new Map(), C = 600; this.pts.forEach((p, i) => { if (i % 10) return; const k = Math.floor(p.x / C) + ',' + Math.floor(p.z / C); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); });
+      const far = (p) => { let d = Infinity; const a = Math.floor(p.x / C), b = Math.floor(p.z / C); for (let u = a - 3; u <= a + 3; u++) for (let v = b - 3; v <= b + 3; v++) for (const q of grid.get(u + ',' + v) || []) d = Math.min(d, Math.hypot(q.x - p.x, q.z - p.z)); return d; };
+      list.forEach((r, k) => { let v = 0; r.pts.forEach((p, i) => { if (i % 5 === 0) v = far(p); p.far = v; }); for (const o of [...list.slice(0, k).reverse(), this]) r.follow(o); }); // 高さは自分の路線を優先してそろえる
+      const exact = (r) => { r._beside(this).forEach((q, i) => { if (q) { const m = this.pts[q.j]; r.pts[i].far = Math.abs((r.pts[i].x0 - m.x0) * Math.cos(m.h) + (r.pts[i].z0 - m.z0) * Math.sin(m.h)); } }); }; list.forEach(exact);
+      const pairs = []; list.forEach((a, i) => list.forEach((b, j) => { if (i !== j && a._beside(b).some((q) => q && !q.same)) pairs.push([a, b, i > j]); }));
+      for (const r of list) r.apart(this);
+      for (let n = 0; n < 6; n++) { let most = 0; for (const [a, b, late] of pairs) most = Math.max(most, a.apart(b, (p, q) => (Math.abs(p.far - q.far) > 0.5 ? p.far > q.far : late))); if (!most) break; }
+      list.forEach((r, k) => { r.beside(this); for (const o of list.slice(0, k)) r.beside(o); r.ride([this, ...list.slice(0, k)]); }); return list;
+    }
+    // 同じ線路を通る路線の列車は、実際に描いてある線路(先の路線 list のもの)の、同じ番線の上を走らせる。
+    // 停まらない駅では、自分の路線の線路は広がらないが、描いてある線路はホームの分だけ広がっているため
+    ride(list) {
+      const P = this.pts, n = P.length, plan = this.plan, move = [new Array(n).fill(0), new Array(n).fill(0)], done = new Array(n).fill(false); let any = false;
+      for (const o of list) this._beside(o).forEach((q, i) => {
+        if (!q || !q.same || done[i] || Math.abs(q.dy) > 4.5) return; done[i] = true;
+        const s = i * STEP, t = q.j * STEP, k = o.plan.segAt(t), g = o.plan.segs[k], me = o.plan.own(t) + (o.pts[q.j].L + o.pts[q.j].R) / 2, my = plan.segAt(s), mine = plan.segs[my], there = o.plan._near(t), rails = []; for (let r = -g.own; r < g.n - g.own; r++) rails.push(o.plan.offset(r, t, k) - me);
+        const all = o.plan.pieces.filter((p) => !p.link && p.from <= t && p.to >= t).map((p) => o.plan.pieceOffset(p, t) - me);
+        [1, -1].forEach((dir, d) => {
+          const off = dir > 0 ? 0 : this.opposite(s); if (off === null) return; const home = (off - (P[i].L + P[i].R) / 2) * q.dir, now = q.x + home, lane = plan._lane(dir > 0 ? plan.me : plan.opp, s); let to = null;
+          const sh = lane.k !== undefined && plan.shapes[lane.k], os = there.u === 1 && o.plan.shapes[there.k], pick = (n, c) => (q.dir > 0 ? RA.clamp(c, 0, n - 1) : n - 1 - RA.clamp(c, 0, n - 1));
+          if (sh && os && sh.n === os.n) to = os.offs[pick(os.n, lane.r + sh.own)] - me; // 同じ形の駅: 番線の番号どうし
+          else if (!lane.link && mine.n === g.n) to = rails[pick(g.n, lane.r - (lane.k !== undefined ? plan.shift[my][lane.k - my] : 0) + mine.own)]; // 区間の線路の番号どうし
+          else if (!lane.link) to = (all.length ? all : rails).reduce((a, b) => (Math.abs(b - home) < Math.abs(a - home) ? b : a));
+          if (to !== null) { move[d][i] = (to - now) * q.dir; if (Math.abs(to - now) > 0.05) any = true; }
+        });
+      });
+      this.shiftBy = any ? move.map((v) => { const c = [0]; for (const x of v) c.push(c[c.length - 1] + x); return v.map((_, i) => { const a = Math.max(0, i - 2), b = Math.min(n, i + 3); return (c[b] - c[a]) / (b - a); }); }) : null; return this;
+    }
+    // 列車が走る横の位置。dir = -1 は対向列車(線路がなければ null)
+    lane(s, dir = 1) {
+      const o = dir > 0 ? 0 : this.opposite(s); if (o === null || !this.shiftBy) return o;
+      const v = this.shiftBy[dir > 0 ? 0 : 1], x = RA.clamp(s / STEP, 0, v.length - 1), i = Math.min(v.length - 2, Math.floor(x)); return o + v[i] + (v[i + 1] - v[i]) * (x - i);
     }
     // 縦断線形: 勾配の上限を守りながら地形に沿わせる。
     // 駅は勾配の上限をほぼ0にするので平らになる。
@@ -86,7 +160,7 @@
         while (lv < levels.length - 1 && s > this.all[lv + 1].to + 30) lv++;
         const st = this.all.some((x) => s > x.from - 40 && s < x.to + 40);
         grade.push((st ? 0.5 : this.spec.maxGrade * 0.95) / 1000 * STEP);
-        target.push(base[i] + this._levelHeight(s, H[levels[lv]]));
+        pts[i].want = this._levelHeight(s, H[levels[lv]]); target.push(base[i] + pts[i].want); // want = 地面からの、決めた高さ
       }
       const envelope = (t, sign) => {
         const e = [...t], pick = sign > 0 ? Math.max : Math.min;

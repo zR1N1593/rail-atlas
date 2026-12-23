@@ -13,10 +13,24 @@
     const paint = () => new Promise((ok) => setTimeout(ok)); onBuild(0, 1); await paint(); // 図を描き直す間をあける
     const route = new RA.Route(game, line, { reverse, terrain, water });
     // 近くを通るほかの路線も、同じ座標と地形で用意する(景色と立体交差のため)
-    const S = route.all.map((x) => route.at(x.c)); route.neighbors = [];
-    let n = 0; const all = game.lines.length; for (const l of game.lines) { onBuild(++n, all + 1); if (l.id === line.id || route.neighbors.length >= 8 || !l.stops.some((id) => { const q = game.station(id), p = al.proj.toXZ(q.lon, q.lat); return S.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < 3000); })) continue; route.neighbors.push(new RA.Route(game, l, { terrain, water, proj: al.proj }).follow(route)); await paint(); }
+    const near = RA.linesNear(game, line, route); let n = 0; route.neighbors = [];
+    for (const l of near) { onBuild(++n, near.length + 2); route.neighbors.push(new RA.Route(game, l, { terrain, water, proj: al.proj })); await paint(); }
+    route.arrange(route.neighbors);
+    route.riders = (game.result && game.result.stations) || {}; // 駅ごとの乗降客数(駅舎の規模に使う)
     onBuild(1, 1);
     return route;
+  };
+  // 景色として描く路線を選ぶ。線路から1.5km以内を通る路線のうち、まだ選んでいない線路を長く通るものから順に
+  RA.linesNear = function (game, line, route, max = 12) {
+    const C = 100, near = new Set(), key = (x, z) => x + ',' + z, seen = new Set(), list = [];
+    route.pts.forEach((p, i) => { const a = Math.floor(p.x / C), b = Math.floor(p.z / C); if (i % 20) { seen.add(key(a, b)); return; } for (let u = a - 15; u <= a + 15; u++) for (let v = b - 15; v <= b + 15; v++) near.add(key(u, v)); });
+    for (const l of game.lines) {
+      if (l.id === line.id || l.stops.length < 2) continue; const al = RA.alignment(game, l.stops, l.mode, 60, 0, 0, route.proj), on = new Set();
+      al.pts.forEach((p, i) => { const q = al.pts[i - 1] || p, n = Math.ceil(Math.hypot(p.x - q.x, p.z - q.z) / 50) || 1; for (let k = 1; k <= n; k++) { const c = key(Math.floor((q.x + (p.x - q.x) * k / n) / C), Math.floor((q.z + (p.z - q.z) * k / n) / C)); if (near.has(c)) on.add(c); } });
+      if (on.size) list.push({ l, on });
+    }
+    const out = []; while (list.length && out.length < max) { let best = 0, top = -1; list.forEach((x, i) => { let v = 0; for (const c of x.on) v += seen.has(c) ? 0.01 : 1; if (v > top) { top = v; best = i; } }); const [x] = list.splice(best, 1); for (const c of x.on) seen.add(c); out.push(x.l); }
+    return out;
   };
   RA.drawProfile = function (canvas, route) {
     const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight, x = canvas.getContext('2d'); canvas.width = w * dpr; canvas.height = h * dpr; x.scale(dpr, dpr);

@@ -4,7 +4,7 @@
 
 - `index.html?demo=tokyo` … 路線つきで開始(kobe=山越え / tokyo / osaka / newyork / london / paris / guangzhou)
 - `index.html?demo=tokyo&drive=0&time=night&weather=rain&cam=1` … そのまま自動運転で走行(drive=路線番号、from=出発する駅の順番(0が始発)、cam=0運転台 1外観 2沿線)
-- `tests/index.html` … 路線・経営のテスト / `tests/drive.html` … 線形と運転のテスト(`?mode=base|tram|metro|rail|hsr|hills|tracks|from` で分割)
+- `tests/index.html` … 路線・経営のテスト / `tests/drive.html` … 線形と運転のテスト(`?mode=base|tram|metro|rail|hsr|hills|tracks|from|beside` で分割)
 - `tests/speed.html` … 区間の最高速度と所要時間 / `tests/guide.html` … 制限予告と停止位置(どちらも `?mode=tram|metro|rail|hsr` で分割)
 
 ## 流れ
@@ -25,7 +25,7 @@
 | `js/drive/route.js` | 高さと勾配、制限速度、信号、構造(高架・掘割・地下)の自動生成 |
 | `js/drive/trackplan.js` | 線路の並び、駅の断面、番線、渡り線 |
 | `js/core/crossings.js` | 線路どうしの交差と立体交差 |
-| `js/world3d/neighbors.js` | ほかの路線の線路と列車 |
+| `js/world3d/neighbors.js` | ほかの路線の線路と列車。線路は列車からの距離で選んで作る。地面の切り抜きは `ground.js` の `addTrack` に登録する（しないと線路が地面に埋まる） |
 | `js/ui/tracks.js` | 線路の本数・ホーム・渡り線・立体交差の編集画面 |
 | `js/drive/prepare.js` | 出発前の標高・水面の読み込みと断面図 |
 | `js/ui/loading.js` | 運転前の読み込みの図（路線の形に沿って進む）。各層の `progress()` の実数を使い、そろうか25秒たつと発車 |
@@ -52,14 +52,15 @@
 
 路線の詳細の「線路の本数・渡り線・立体交差」と、停車駅の「通過」「ホーム」で編集する。
 
-- 線路は区間ごとに1〜16本(`edge.tracks`)、間隔も変えられる。自分の列車が走る線路の中心を基準に、ほかの線路は左右へのずれで表す(`trackplan.js`)
+- 線路は区間ごとに1〜16本(`edge.tracks`)、間隔も変えられる。地図の線は線路の束の中心。運転用のデータでは、自分の列車が走る線路を基準に、ほかの線路を左右へのずれで表す(`trackplan.js`)
 - 線路の番号 r は、0=標準で走る線路、負=その左、正=その右。`line.lane` で走る線路、`line.pair` で線路別(隣の2本で上り下り)を選ぶ
 - 駅の断面は `TPTTPT` のような文字列(T=線路、P=ホーム、左から順)。`line.layouts` と、番線の `line.plat` に入る
 - 番線が走る線路と違えば、駅の前後に渡り線が自動でできる。手で置いた渡り線(`edge.cross`)は表示と建設費だけで、列車の経路は変えない
 - 立体交差(`crossings.js`)は、交差の前後だけ高さを変える。勾配の上限に収まらない場所では断る
+- 同じ線路を通る別の路線の列車は、描いてある線路の同じ番線の上を走らせる(`Route.ride` で横の位置を求め、`Route.lane` で読む)。急行が各駅停車の駅を通るとき、ホームに食い込まないように
 - 折り返し線(`line.tail`)は終点の先の引き上げ線。運転と表示に使い、列車の本数や収支には影響しない
 - 単線の区間がある路線では、行き違いを計算していないので対向列車を出さない
-- ほかの路線の線路と列車は `neighbors.js` が描く(近くの8路線まで。同じ高さで重なる線路は省く)
+- ほかの路線の線路と列車は `neighbors.js` が描く(1.5km以内を通る12路線まで: `RA.linesNear`。同じ線路を通る所は省き、並んで走る別の線路は、左右の順番を保って重ならない所まで横へ離す: `Route.arrange`。同じ線路かどうかは、線形の中心の間隔が1.6m未満かで決める)
 
 ## Trainsworld の路線の読み込み
 
@@ -100,9 +101,13 @@
 `Route._profile` が、(1) 駅の高さを勾配の上限で届く範囲に収め、(2) 駅間を地形に沿わせ、(3) 幅30m以上の水面は6m以上の高さで越える、の順に決める。勾配の上限は `vehicles.js` の `maxGrade`(‰)。
 その後 `Route._zones` が地面との差から トンネル / 切土 / 地平・盛土 / 高架 / 橋 に分ける。路線の「地上・高架・地下」は目標の高さで、地形によって構造は変わる。
 
+## 描画距離
+
+`js/world3d/range.js` の3段階（標準・遠い・とても遠い）。運転前の画面か、運転中の「描画距離」ボタン（V）で変え、ブラウザに保存する。遠い地面と建物は簡単な形で作り（木、外壁の絵、小さな家を省く）、1.4kmまで近づいたら作り直す。PLATEAU の建物も、350mより遠いものは粗い写真で読み、近づいたら読み直す。雨と夜は、かすんで見えない先を作らない。
+
 ## 建物データの使い分け
 
-`city.js` が場所ごとに選ぶ。線路から約350m以内で PLATEAU に対応する地域は PLATEAU、それ以外(遠景、非対応地域、海外、PLATEAU で抜けている建物)は OpenStreetMap。
+`city.js` が場所ごとに選ぶ。線路から約350m以内（描画距離が標準のとき）で PLATEAU に対応する地域は PLATEAU、それ以外(遠景、非対応地域、海外、PLATEAU で抜けている建物)は OpenStreetMap。
 PLATEAU に航空写真が入っている建物は、昼と夕方はその写真を貼る。写真がない建物と夜は、高さと広さから種類を推定して `facade.js` の外壁を付ける(実際の用途とは限らない)。
 先に OpenStreetMap を表示し、PLATEAU が届いた所から差し替えるので、読めなくても表示は途切れない。
 `tests/plateau.html?n=12&from=0` で全国のタイルを抜き取り検査できる(ネット接続が必要)。

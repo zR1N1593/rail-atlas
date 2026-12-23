@@ -39,11 +39,12 @@
     }
     note(t) { this.el.querySelector('.ld-now').textContent = t; }
     // 3D の街の読み込み。そろったら(または長くかかりすぎたら) true
-    scene(status, limit = 25000) {
+    scene(status, limit = 120000, stuck = 20000) {
       const t = performance.now(); if (this.since === null) { this.since = t; this.el.querySelector('[data-l=skip]').disabled = false; }
-      let all = true; for (const [k, [a, b]] of Object.entries(status)) { this.set(k, a, b); if (a < b) all = false; }
+      let all = true, sum = 0; for (const [k, [a, b]] of Object.entries(status)) { this.set(k, a, b); sum += a; if (a < b) all = false; }
+      if (sum !== this.sum) { this.sum = sum; this.moved = t; } // 進んでいる間は待つ。20秒進まなければ出発する
       if (!all) this.full = null; else if (!this.full) this.full = t; // 続きの読み込みが始まることがあるので、少しだけ様子を見る
-      return (all && t - this.full > 500 && t - this.since > 800) || t - this.since > limit;
+      return (all && t - this.full > 500 && t - this.since > 800) || t - this.since > limit || t - this.moved > stuck;
     }
     close() { this.el.remove(); }
   };

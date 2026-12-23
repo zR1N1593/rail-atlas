@@ -7,7 +7,7 @@
   };
   RA.View3D = class {
     constructor(canvas, sim, env) {
-      this.sim = sim; this.canvas = canvas; this.mode = 0; this.look = { yaw: 0, pitch: 0 }; this.orbit = { yaw: 0.5, pitch: 0.28, dist: 45 }; this.side = null;
+      this.env = env; this.sim = sim; this.canvas = canvas; this.mode = 0; this.look = { yaw: 0, pitch: 0 }; this.orbit = { yaw: 0.5, pitch: 0.28, dist: 45 }; this.side = null;
       const rain = env.weather === 'rain', k = { ...SKY[env.time] };
       if (rain && env.time !== 'night') { k.top = 0x7d878f; k.low = 0xaab2b7; k.sunI *= 0.3; }
       this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: false });
@@ -24,10 +24,11 @@
       geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       this.sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthTest: false, depthWrite: false })); this.sky.renderOrder = -100; sc.add(this.sky);
       const src = new RA.TileSource(sim.route.proj);
+      this.stations = new RA.Stations(sc, sim.route, env); // 駅舎。敷地(route.sites)を地面と街より先に決める
       this.ground = new RA.GroundLayer(sc, sim.route, env, src);
       this.city = new RA.CityLayer(sc, sim.route, env, src, this.renderer);
       this.railway = new RA.Railway(sc, sim.route, env);
-      this.neighbors = new RA.Neighbors(sc, sim.route, sim.route.neighbors || [], env, this.railway);
+      this.neighbors = new RA.Neighbors(sc, sim.route, sim.route.neighbors || [], env, this.railway); for (const n of this.neighbors.list) this.ground.addTrack(n.route, n.skip);
       this.train = new RA.TrainMesh(sc, sim.route, env);
       this.others = [...sim.oncoming.map((t) => ({ t, m: new RA.TrainMesh(sc, sim.route, env) })), ...(sim.leader ? [{ t: sim.leader, m: new RA.TrainMesh(sc, sim.route, env) }] : [])];
       this.cab = new RA.Cab(sc, sim.route, env, this.renderer, sun);
@@ -71,10 +72,10 @@
       this.sun.target.position.set(front.x, front.y, front.z); this.sun.position.set(front.x + 300, front.y + 420, front.z + 260);
       if (this.lamp) { const f = r.at(t.s + 60); this.lamp.position.set(front.x, front.y + 2, front.z); this.lamp.target.position.set(f.x, f.y, f.z); }
       if (this.rain) { this.rain.visible = !under; this.rain.position.set(cam.position.x, cam.position.y - (performance.now() * 0.018 % 8), cam.position.z); }
-      this.railway.update(sim, t.s); this.city.update(front, [0, 200, 400, 600, 800].map((d) => r.at(t.s + d))); this.city.group.visible = !deep; this.ground.update(front, deep); this.neighbors.update(front, dt, deep);
+      const far = RA.rangeFor(this.env); this.railway.update(sim, t.s, far.rail); this.city.update(front, t.s); this.city.group.visible = !deep; this.ground.update(front, deep); this.stations.update(front, far.city, deep); this.neighbors.update(front, dt, deep);
       this.train.place(t.s); { const st = r.stations.reduce((a, x) => (Math.abs(x.s - t.s) < Math.abs(a.s - t.s) ? x : a)); this.train.setDoors(t.door, r.doorsRight(st) ? 1 : -1); } if (this.mode === 0) this.cab.update(sim);
       for (const o of this.others) {
-        const s = o.t.s, on = o.t.active && Math.abs(s - t.s) < 1600; o.m.visible(on);
+        const s = o.t.s, on = o.t.active && Math.abs(s - t.s) < far.trains; o.m.visible(on);
         if (on) { o.m.place(s, o.t.dir); o.m.setDoors(o.t.v === 0 ? RA.clamp(Math.min(o.t.dwell, 25 - o.t.dwell) / 2, 0, 1) : 0); }
       }
       this.renderer.render(this.scene, cam);
@@ -82,7 +83,7 @@
     // 発車する駅のまわりの読み込み具合(読み込み画面に出す)
     progress() {
       const r = this.sim.route, s = this.sim.train.s, p = r.at(s), R = 700;
-      return { map: this.city.group.visible ? this.city.progress(p, R) : [1, 1], photo: this.ground.progress(p, R), building: this.city.group.visible ? this.city.plateau.progress([0, 200, 400].map((d) => r.at(s + d))) : [1, 1] };
+      return { map: this.city.group.visible ? this.city.progress(p, R) : [1, 1], photo: this.ground.progress(p, R), building: this.city.group.visible ? this.city.plateau.progress(this.city._ahead(s)) : [1, 1] };
     }
     dispose() { this.city.dispose(); this.scene.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); this.renderer.dispose(); this.renderer.forceContextLoss(); }
   };

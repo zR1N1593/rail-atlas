@@ -50,7 +50,7 @@
       m.on('error', () => { /* 背景が取れなくても、路線と列車は出す */ });
     }
     _trains() {
-      const { sim } = this, r = sim.route, out = [], add = (route, t, color) => { if (!t.active) return; const c = RA.trainShape(route, t.s, t.length, t.dir, (q) => (t.dir < 0 ? route.opposite(q) : 0)); if (c) out.push(line(c, { color })); };
+      const { sim } = this, r = sim.route, out = [], add = (route, t, color) => { if (!t.active) return; const c = RA.trainShape(route, t.s, t.length, t.dir, (q) => route.lane(q, t.dir)); if (c) out.push(line(c, { color })); };
       for (const n of this.others()) for (const t of n.trains) add(n.route, t, '#dfe5e9');
       for (const t of sim.oncoming) add(r, t, '#ffffff'); if (sim.leader) add(r, sim.leader, '#ffffff');
       out.push(line(RA.trainShape(r, sim.train.s, sim.train.length), { color: '#ffb02e' })); return fc(out);
