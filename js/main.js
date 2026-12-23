@@ -1,0 +1,132 @@
+// 全体のつなぎ役。操作 → Game.do → 'changed' → 旅客配分の再計算 → 再描画
+(function (RA) {
+  RA.App = class {
+    constructor() {
+      this.view = new RA.MapView('map');
+      this.trains = new RA.TrainLayer(document.getElementById('trains'), this.view);
+      this.game = null; this.demand = null; this.selection = null; this.speed = 1;
+      this.view.ready.then(() => this._ready());
+    }
+    _ready() {
+      this.tools = new RA.Tools(this);
+      this.hud = new RA.Hud(this); this.panels = new RA.Panels(this); this.inspector = new RA.Inspector(this);
+      this.drive = new RA.Drive(this);
+      this.startScreen = new RA.StartScreen(this);
+      this.startScreen.show();
+      window.addEventListener('pagehide', () => this.saveOnLeave());
+      window.addEventListener('keydown', (e) => this._key(e));
+      setInterval(() => { if (this.game && !this.drive.running) this.panels.render(); }, 1000);
+      let last = performance.now();
+      const frame = (now) => {
+        const dt = Math.min(0.1, (now - last) / 1000); last = now;
+        if (this.drive.running) { this.drive.frame(dt); return requestAnimationFrame(frame); } // 運転中は地図側を止める
+        if (this.game) { RA.advance(this.game, dt * RA.balance.speeds[this.speed]); this.hud.tick(); }
+        this.trains.draw(this.game);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      const demo = new URLSearchParams(location.search).get('demo'); // 確認用: ?demo=tokyo で路線つきで開始
+      if (demo) this._demo(demo);
+    }
+    start(game) {
+      this.demand = new RA.Demand(game.city);
+      this.game = game; this.selection = null; this.speed = 1;
+      game.events.on('changed', () => this._changed());
+      game.events.on('notice', (t) => this.toast(t));
+      game.events.on('day', () => { this.save(false); });
+      document.getElementById('start').hidden = true;
+      document.getElementById('game').hidden = false;
+      this.view.map.jumpTo({ center: [game.city.lon, game.city.lat], zoom: game.city.zoom });
+      this.tools.set('select');
+      this._changed();
+    }
+    exit() {
+      this.save(false);
+      this.tools.cancel(); this.game = null;
+      this.view.render({ lines: [], stations: [] }); this.view.setDemand(null, 'none');
+      document.getElementById('game').hidden = true;
+      this.startScreen.show();
+    }
+    // 操作の入口。成功したら true
+    do(op, args) {
+      const err = this.game.do(op, args);
+      if (err) this.toast(err);
+      return !err;
+    }
+    construct() { if (this.do('construct')) this.toast('開業しました'); }
+    history(dir) { this.tools.cancel(); this.game[dir](); }
+    _changed() {
+      const g = this.game;
+      g.result = RA.assign(g, this.demand);
+      const s = this.selection;
+      if (s && !(s.type === 'line' ? g.line(s.id) : g.station(s.id))) this.selection = null;
+      this.refresh();
+    }
+    refresh() {
+      if (!this.game) return;
+      this.view.render(this.game, this.selection);
+      this.hud.render(); this.panels.render(); this.inspector.render();
+    }
+    select(sel, fly) {
+      this.selection = sel;
+      if (fly && sel) {
+        const s = this.game.station(sel.type === 'station' ? sel.id : this.game.line(sel.id).stops[0]);
+        this.view.map.easeTo({ center: [s.lon, s.lat] });
+      }
+      this.refresh(); this.inspector.render(true);
+    }
+    setSpeed(i) { this.speed = i; this.hud.render(); }
+    uniqueName(base) {
+      const used = new Set(this.game.stations.map((s) => s.name));
+      if (!base) base = '駅';
+      let n = base;
+      for (let i = 2; used.has(n); i++) n = base + i;
+      return n;
+    }
+    // 画面を閉じる・開き直すときも保存する(見本の表示中と、路線がないときはしない)
+    saveOnLeave() { if (this.game && (this.game.lines.length || RA.saves.list().some((s) => s.id === this.game.id)) && !/[?&]demo=/.test(location.search)) RA.saves.put(this.game); }
+    save(say) {
+      const ok = RA.saves.put(this.game);
+      if (!ok) this.toast('保存できませんでした。ファイルに書き出してください'); else if (say) this.toast('保存しました');
+    }
+    toast(text) {
+      const el = document.getElementById('toast');
+      el.textContent = text; el.classList.add('show');
+      clearTimeout(this._toast); this._toast = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+    _key(e) {
+      if (!this.game || this.drive.running || this.drive.loading || document.querySelector("dialog[open]") || /INPUT|SELECT/.test(e.target.tagName)) return;
+      const k = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (k === 'z') { e.preventDefault(); this.history(e.shiftKey ? 'redo' : 'undo'); }
+        if (k === 'y') { e.preventDefault(); this.history('redo'); }
+        if (k === 's') { e.preventDefault(); this.save(true); }
+        return;
+      }
+      if (k === 'escape') { if (this.tools.tool === 'select') this.select(null); else this.tools.set('select'); }
+      else if (k === 'enter' && e.target.tagName !== 'BUTTON') this.tools.finish();
+      else if (k === ' ') { e.preventDefault(); if (this.speed) { this._resume = this.speed; this.setSpeed(0); } else this.setSpeed(this._resume || 1); }
+      else if (k >= '1' && k <= '4') this.setSpeed(+k);
+      else if (k === 'v') this.tools.set('select');
+      else if (k === 's') this.tools.set('station');
+      else if (k === 'l') this.tools.set('line');
+      else if (k === 'delete' && this.selection) this.do(this.selection.type === 'line' ? 'removeLine' : 'removeStation', { id: this.selection.id });
+    }
+    _demo(cityId) {
+      const city = RA.cities.find((c) => c.id === cityId) || RA.cities[0];
+      this.start(RA.Game.create(city, 'sandbox'));
+      const ids = city.centres.map(([name, lon, lat]) => { this.do('addStation', { name, lon, lat }); return this.game.lastAdded; });
+      const add = (idx, mode, level = "elevated") => this.do('addLine', { stops: idx.map((i) => ids[i]), mode, level });
+      if (city.demo) add(city.demo.stops, city.demo.mode, city.demo.level);
+      else {
+        add([3, 1, 2, 5, 0, 4, 3], 'rail'); add([8, 1, 0, 7], 'metro'); add([6, 4, 0], 'metro');
+      }
+      this.game.time = 8 * 60; this.construct();
+      if (!city.demo) add([5, 0, 2], "tram");
+      this.select({ type: "line", id: this.game.lines[0].id });
+      const q = new URLSearchParams(location.search); // &drive=路線番号 で運転も開始(確認用)
+      if (q.has("drive")) { this.drive.start(this.game.lines[+q.get("drive")], { reverse: false, from: +q.get("from") || 0, time: q.get("time") || "day", weather: q.get("weather") || "clear", leader: false, auto: true }).then(() => this.drive.view.setCamera(+q.get("cam") || 0)); }
+    }
+  };
+  window.addEventListener('DOMContentLoaded', () => { window.app = new RA.App(); });
+})(window.RA = window.RA || {});

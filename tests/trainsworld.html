@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>Trainsworld 読み込みのテスト</title><body style="font:14px/1.7 monospace;white-space:pre-wrap">
+<script>window.onerror=(m,f,l)=>document.body.append('\nERROR '+m+' '+f+':'+l)</script>
+<script src="../js/data/cities.js"></script><script src="../js/data/balance.js"></script><script src="../js/data/vehicles.js"></script><script src="../js/core/util.js"></script><script src="../js/core/alignment.js"></script><script src="../js/core/speed.js"></script><script src="../js/drive/trackplan.js"></script><script src="../js/core/crossings.js"></script><script src="../js/core/services.js"></script><script src="../js/core/diagram.js"></script><script src="../js/core/terrain.js"></script><script src="../js/core/schedule.js"></script><script src="../js/core/economy.js"></script><script src="../js/core/game.js"></script><script src="../js/core/trainsworld7.js"></script><script src="../js/core/trainsworld.js"></script>
+<script src="../js/drive/route.js"></script><script src="../js/drive/train.js"></script><script src="../js/drive/signalling.js"></script><script src="../js/drive/safety.js"></script><script src="../js/drive/service.js"></script><script src="../js/drive/traffic.js"></script><script src="../js/drive/autopilot.js"></script><script src="../js/drive/simulation.js"></script>
+<script src="trainsworld-fixtures.js"></script><script>
+(async () => {
+  let failed = 0; const check = (n, ok, i) => { if (!ok) failed++; document.body.append('\n' + (ok ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  [' + i + ']' : '')); };
+  const bin = (k) => Uint8Array.from(atob(TW_FIXTURES[k]), (c) => c.charCodeAt(0)), read = (k) => RA.convertTrainsworld(RA.parseTrainsworldTrack(bin(k)));
+  const s = read('simple');
+  check('駅名と停車順', s.length === 1 && s[0].stops.map((x) => x.name).join() === '早稲田南町,日比谷公園,牡丹');
+  check('位置(早稲田南町)', Math.hypot(s[0].stops[0].lon - 139.7251, s[0].stops[0].lat - 35.7046) < 0.0003, s[0].stops[0].lon.toFixed(4) + ',' + s[0].stops[0].lat.toFixed(4));
+  check('長さが Trainsworld の表示(8.5km)と合う', Math.abs(s[0].km - 8.5) < 0.1, s[0].km.toFixed(2));
+  check('色', s[0].color === '#f08a00', s[0].color); check('高さ', s[0].levels.join() === 'elevated,elevated');
+  const m = read('mixed'); check('地上から地下へ入る路線', m.length === 1 && m[0].stops.length === 2, m.map((l) => l.name + ' ' + l.km.toFixed(1) + 'km 経由点' + l.vias.map((v) => v.length) + ' ' + l.levels).join());
+  check('停車駅が足りない路線は除く', RA.parseTrainsworldTrack(bin('mixed')).lines.length === 2);
+  const t = RA.parseTrainsworldTrack(bin('tram')); check('トラムの線路とバスを含む保存', t.edges.some((e) => e.tram) && t.lines.length === 3 && RA.convertTrainsworld(t).length === 1);
+  // 環状: 線路を1周する路線を組み立てて確かめる
+  const ring = { nodes: [], edges: [], lines: [{ name: '環', color: '#112233', stops: [0, 1, 2, 3], path: [0, 2, 4, 6] }] }, P = s[0].stops[0], mm = 1000;
+  const base = RA.parseTrainsworldTrack(bin('simple')).nodes[0]; [[0, 0], [2e6, 0], [2e6, 2e6], [0, 2e6]].forEach(([x, y], i) => ring.nodes.push({ ...base, x: base.x + x, y: base.y + y, lon: base.lon + x / 1000 / 6371008.8 * 57.29578, lat: base.lat + y / 1000 / 6371008.8 * 57.29578 * Math.cos(base.lat / 57.29578), name: 'R' + i })); for (let i = 0; i < 4; i++) ring.edges.push({ a: i, b: (i + 1) % 4, pts: [], tram: false });
+  const rg = RA.convertTrainsworld(ring)[0]; check('環状は始発駅に戻る', rg.stops.length === 5 && rg.stops[4].key === 0);
+  // gzip つきの完全なファイル
+  const head = new TextEncoder().encode('{"game":"anitabuilder","format":1}'), tr = bin('simple'), raw = new Uint8Array(8 + head.length + tr.length); raw.set(new TextEncoder().encode('TWG1')); new DataView(raw.buffer).setUint32(4, head.length, true); raw.set(head, 8); raw.set(tr, 8 + head.length);
+  const gz = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); check('圧縮されたファイル', (await RA.parseTrainsworld(gz)).lines.length === 1);
+  const bad = async (b) => { try { await RA.parseTrainsworld(b); return false; } catch (e) { return e.message; } };
+  check('別のファイルは断る', !!(await bad(new TextEncoder().encode('hello world').buffer)));
+  let cut = false; try { RA.parseTrainsworldTrack(tr.subarray(0, 90)); } catch (e) { cut = e.message; } check('途中で切れたファイルは断る', !!cut, cut);
+  // ゲームに入れて運転まで
+  for (const [k, l] of [['simple', s], ['mixed', m], ['環状', [rg]]]) {
+    const g = RA.Game.create(RA.cityFor(l), 'sandbox'), err = g.do('importLines', { lines: l }), line = g.lines[0], r = new RA.Route(g, line), sim = new RA.Simulation(r, { timetable: RA.makeTimetable(r, 36000) }); sim.autopilot.enabled = true;
+    for (let i = 0; i < 3600 * 20 && !sim.service.finished; i++) sim.step(0.05);
+    const back = RA.Game.fromJSON(JSON.parse(JSON.stringify(g)));
+    check('運転できる: ' + k, !err && sim.service.finished && !Object.keys(sim.service.penalties).length && back.lines.length === 1, (r.length / 1000).toFixed(1) + 'km ' + sim.service.score + '/' + sim.service.maxScore);
+    g.undo(); check('元に戻せる: ' + k, g.lines.length === 0 && g.stations.length === 0);
+  }
+  document.body.append(failed ? '\n=== ' + failed + ' FAILED ===' : '\n=== ALL PASSED ===');
+})().catch((e) => document.body.append('\nERROR ' + e.stack));
+</script></body>

@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>PLATEAU 読み込みのテスト(ネット接続が必要)</title><body style="font:14px/1.7 monospace;white-space:pre-wrap">
+<script src="../js/data/plateau.js"></script><script src="../js/core/util.js"></script><script src="../js/data/vehicles.js"></script><script src="../js/core/alignment.js"></script>
+<script src="../lib/draco_decoder.js"></script><script src="../js/world3d/plateau-worker.js"></script><script src="../js/world3d/plateau.js"></script>
+<script>
+// 全国の対応地域から等間隔に選び(?n=件数&from=ずらし)、タイルを1枚ずつ読んで位置と高さが正しいか調べる
+(async () => {
+  const q = new URLSearchParams(location.search), n = +q.get('n') || 12, from = +q.get('from') || 0, I = RA.plateauIndex, pick = []; let failed = 0;
+  for (let i = 0; i < n; i++) pick.push(I[(Math.floor(i * I.length / n) + from) % I.length]);
+  await Promise.all(pick.map(async ([slug, w, s, e, no]) => {
+    const proj = RA.projection((w + e) / 2, (s + no) / 2), src = new RA.PlateauSource(proj, () => {}, () => {}); let line;
+    try {
+      const l = await src.list(slug), t = l[Math.floor(l.length / 2)], { out: d, error } = await src.decode(t.url, t.transform); if (error) throw new Error(error + ' ' + t.url);
+      const x0 = Math.min(...d.list.map((b) => b.x0)), x1 = Math.max(...d.list.map((b) => b.x1)), z0 = Math.min(...d.list.map((b) => b.z0)), z1 = Math.max(...d.list.map((b) => b.z1)), h = d.list.map((b) => b.h).sort((a, b) => a - b), off = Math.max(t.x0 - x0, x1 - t.x1, t.z0 - z0, z1 - t.z1);
+      const ok = off < 60 && h[h.length >> 1] > 1.5 && h[h.length - 1] < 350 && d.alt > -20 && d.alt < 2500;
+      line = (ok ? 'PASS ' : 'FAIL ') + slug + ` タイル${l.length} 建物${d.list.length} 三角形${d.pos.length / 9} はみ出し${off.toFixed(0)}m 高さ中央${h[h.length >> 1].toFixed(1)} 最大${h[h.length - 1].toFixed(0)}m`; if (!ok) failed++;
+    } catch (err) { failed++; line = 'FAIL ' + slug + ' ' + err.message; }
+    document.body.append('\n' + line); src.dispose();
+  }));
+  document.body.append(failed ? `\n=== ${failed} FAILED ===` : '\n=== ALL PASSED ==='); document.title = 'done';
+})();
+</script></body>

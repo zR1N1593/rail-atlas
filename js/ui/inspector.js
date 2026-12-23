@@ -1,0 +1,84 @@
+// 右側: 選んだ路線・駅の詳細
+(function (RA) {
+  const row = (k, v, cls = '') => `<tr><td>${k}</td><td class="num ${cls}">${v}</td></tr>`;
+  RA.Inspector = class {
+    constructor(app) {
+      this.app = app; this.el = document.getElementById('inspector');
+      this.el.addEventListener('click', (e) => this._click(e));
+      this.el.addEventListener('change', (e) => this._change(e));
+    }
+    render(force) {
+      const box = document.getElementById('track-panel'); if (box) this.trackOpen = box.open; const sp = document.getElementById('speed-panel'); if (sp) this.speedOpen = sp.open; const top = this.el.scrollTop;
+      const sel = this.app.selection, g = this.app.game;
+      this.el.hidden = !sel;
+      if (!sel) return;
+      if (!force && this.el.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+      this.el.innerHTML = sel.type === 'line' ? this._line(g, g.line(sel.id)) : this._station(g, g.station(sel.id)); this.el.scrollTop = top;
+    }
+    _line(g, l) {
+      const x = g.result && g.result.lines[l.id], m = RA.modes[l.mode], H = RA.balance.headway;
+      const planned = l.stops.join() !== l.builtStops.join(), tt = RA.timetable(g, l, l.stops);
+      return `<div class="row"><input type="color" data-f="color" value="${l.color}" aria-label="路線の色"><input data-f="symbol" value="${RA.esc(l.symbol || '')}" maxlength="4" placeholder="記号" aria-label="路線記号" style="width:52px"><input data-f="name" value="${RA.esc(l.name)}" maxlength="40" aria-label="路線名" style="flex:1"></div>
+        <button class="primary" data-a="drive" style="width:100%;padding:9px">この路線を運転する</button>
+        <p class="sub">${m.name}・${g.lineKm(l).toFixed(1)} km・${l.periods ? Math.max(...l.periods.trains) : tt.trains}編成${planned ? '・未着工の区間あり' : ''}</p>
+        <table>${x ? row('利用者/日', RA.num(x.riders)) + row('運賃収入/日', RA.money(x.revenue)) + row('最混雑区間(ラッシュ時)', Math.round(x.maxCrowd * 100) + '%', x.maxCrowd > 1 ? 'bad' : '') : ''}
+          ${row('輸送力/時・片道', RA.num(60 / RA.peakHeadway(l) * l.cars * m.carCap) + '人')}${row('端から端まで', Math.round(tt.oneWay) + '分')}</table>
+        ${RA.servicePanel(g, l)}
+        <h3>運行</h3><div class="row"><button data-a="timetable">時刻表・ダイヤ</button><button data-a="auto-diagram">ダイヤを自動生成</button></div><div class="row">${l.periods ? '' : `<label>間隔 <input type="number" data-f="headway" min="${H.min}" max="${H.max}" value="${l.headway}"> 分</label>`}
+          <label><input type="number" data-f="cars" min="${m.cars[0]}" max="${m.cars[1]}" value="${l.cars}"> 両</label></div>
+        ${this._periods(l)}
+        <div class="row"><label>未着工区間の構造 <select data-f="level">${Object.entries(RA.levels).map(([k, v]) => `<option value="${k}" ${k === l.level ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div>
+        ${this._track(g, l)}${RA.speedPanel(g, l, this.speedOpen)}${RA.trackPanel(g, l, this.trackOpen)}
+        <h3>停車駅</h3>${RA.isLoop(l.stops) ? '' : '<button data-a="extend-start">この先へ延ばす</button>'}
+        <ul class="stops" style="--c:${l.color}">${l.stops.map((id, i) => `<li class="${(l.pass || []).includes(id) ? 'pass' : ''}"><span>${RA.esc(g.station(id).name)}${(l.pass || []).includes(id) ? ' <i class="sub">通過</i>' : ''}</span>${i && i < l.stops.length - 1 ? `<button data-pass="${id}" title="停車と通過を切り替える">${(l.pass || []).includes(id) ? '停車にする' : '通過'}</button>` : ''}<button data-plat="${i}" title="線路とホームの形、番線">ホーム</button><button data-drop="${i}" title="この駅を路線から外す" aria-label="${RA.esc(g.station(id).name)}を路線から外す">×</button></li>`).join('')}</ul>
+        ${RA.isLoop(l.stops) ? '<p class="sub">環状線</p>' : '<button data-a="extend-end">この先へ延ばす</button>'}
+        <div class="row" style="margin-top:14px"><button class="danger" data-a="remove">路線を廃止</button><button data-a="close">閉じる</button></div>`;
+    }
+    _periods(l) {
+      if (!l.periods) return '<button data-a="periods-on">時間帯別のダイヤにする</button>';
+      const cell = (p, i, w) => `<td class="num"><input type="number" data-f="${w ? 'weekend' : 'period'}" data-i="${i}" min="0" max="${RA.balance.headway.max}" value="${Math.round(p.headway[i] * 10) / 10}" aria-label="${RA.PERIODS[i].name}の間隔(分)" style="width:58px"><div class="sub">${p.trains[i]}編成</div></td>`;
+      return `<table><tr><th>時間帯</th><th class="num">平日(分)</th>${l.weekend ? '<th class="num">休日(分)</th>' : ''}</tr>${RA.PERIODS.map((p, i) => `<tr><td>${p.name}<div class="sub">${p.from % 24}〜${p.to % 24}時</div></td>${cell(l.periods, i)}${l.weekend ? cell(l.weekend, i, true) : ''}</tr>`).join('')}</table>
+        <p class="sub">0 は運転なし</p><div class="row"><button data-a="${l.weekend ? 'weekend-off' : 'weekend-on'}">${l.weekend ? '休日も平日と同じにする' : '休日ダイヤを作る'}</button><button data-a="periods-off">1日同じ間隔に戻す</button></div>`;
+    }
+    _track(g, l) { // 線路の本数と高さの内訳
+      const sum = {}; let lo = Infinity, hi = -Infinity;
+      l.stops.slice(1).forEach((s, i) => { const e = g.edges[RA.edgeKey(l.stops[i], s, l.mode)], n = e.tracks || 2; sum[n] = (sum[n] || 0) + g.edgeKm(l.stops[i], s, l.mode); for (const [, v] of e.lv || []) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+      const N = { 1: '単線', 2: '複線', 3: '3線', 4: '複々線' }; if (Object.keys(sum).length === 1 && sum[2] && hi === -Infinity) return '';
+      return `<p class="sub">線路: ${Object.entries(sum).map(([n, k]) => (N[n] || n + '線') + ' ' + k.toFixed(1) + 'km').join('、')}${hi > -Infinity ? `　高さ ${lo > 0 ? '+' : ''}${lo} 〜 ${hi > 0 ? '+' : ''}${hi} 段` : ''}</p>`;
+    }
+    _station(g, s) {
+      const lines = g.lines.filter((l) => l.stops.includes(s.id)), n = g.result && g.result.stations[s.id];
+      return `<div class="row"><input data-f="name" value="${RA.esc(s.name)}" maxlength="40" aria-label="駅名" style="flex:1"></div>
+        <table>${s.built ? row('乗車/日', RA.num(n || 0)) : row('建設費', RA.money(g.stationCost(s)))}</table>
+        ${lines.length ? '<button data-a="timetable">この駅の時刻表</button>' : ''}<h3>路線</h3>${lines.length ? `<table>${lines.map((l) => `<tr class="pick" data-line="${l.id}"><td><i class="swatch" style="background:${l.color}"></i>${RA.esc(l.name)}</td></tr>`).join('')}</table>` : '<p class="sub">まだ路線が通っていません。</p>'}
+        <div class="row" style="margin-top:14px"><button class="danger" data-a="remove">駅を撤去</button><button data-a="close">閉じる</button></div>`;
+    }
+    _click(e) {
+      const t = e.target.closest('button,[data-line]'); if (!t) return;
+      const app = this.app, sel = app.selection, d = t.dataset;
+      if (d.t && t.tagName === 'BUTTON') { RA.trackInput(app, app.game.line(sel.id), t); return this.render(true); }
+      if (d.pass) return app.do('passStop', { id: sel.id, station: +d.pass }); if (d.plat) return RA.editStation(app, sel.id, +d.plat);
+      if (d.line) app.select({ type: 'line', id: +d.line });
+      else if (d.drop) app.do('dropStop', { id: sel.id, index: +d.drop });
+      else if (d.a === 'timetable' || d.a === 'auto-diagram') RA.openTimetable(app, { [sel.type]: sel.id, tab: d.a === 'timetable' ? 'board' : 'auto' });
+      else if (d.a === 'add-service') RA.addServiceDialog(app, sel.id);
+      else if (d.a === 'close') app.select(null);
+      else if (d.a === "drive") app.drive.ask(app.game.line(sel.id));
+      else if (d.a === 'remove') app.do(sel.type === 'line' ? 'removeLine' : 'removeStation', { id: sel.id });
+      else if (d.a && /^(periods|weekend)-/.test(d.a)) { app.do('linePeriod', { id: sel.id, ...{ 'periods-on': {}, 'periods-off': { off: true }, 'weekend-on': { weekend: true }, 'weekend-off': { weekend: 'off' } }[d.a] }); this.render(true); }
+      else if (d.a === 'extend-start') app.tools.extend(sel.id, true);
+      else if (d.a === 'extend-end') app.tools.extend(sel.id, false);
+    }
+    _change(e) {
+      if (e.target.dataset.v) { RA.speedInput(this.app, this.app.game.line(this.app.selection.id), e.target); return this.render(true); }
+      if (e.target.dataset.t) { RA.trackInput(this.app, this.app.game.line(this.app.selection.id), e.target, e.target.value); return this.render(true); }
+      const f = e.target.dataset.f, v = e.target.value, app = this.app, sel = app.selection;
+      if (sel.type === 'station') app.do('renameStation', { id: sel.id, name: v });
+      else if (f === 'level') app.do('lineLevel', { id: sel.id, level: v });
+      else if (f === 'period' || f === 'weekend') app.do('linePeriod', { id: sel.id, period: +e.target.dataset.i, headway: v, weekend: f === 'weekend' });
+      else if (f === 'name' || f === 'color' || f === 'symbol') app.do('styleLine', { id: sel.id, [f]: v });
+      else app.do('lineService', { id: sel.id, [f]: +v });
+      this.render(true);
+    }
+  };
+})(window.RA = window.RA || {});

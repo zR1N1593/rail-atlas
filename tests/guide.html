@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>運転案内のテスト</title><body style="font:14px/1.7 monospace;white-space:pre-wrap">
+<script>window.onerror=(m,f,l)=>document.body.append('\nERROR '+m+' '+f+':'+l+'\n')</script>
+<script src="../js/data/cities.js"></script><script src="../js/data/balance.js"></script><script src="../js/data/vehicles.js"></script>
+<script src="../js/core/util.js"></script><script src="../js/core/alignment.js"></script><script src="../js/core/speed.js"></script><script src="../js/drive/trackplan.js"></script><script src="../js/core/crossings.js"></script><script src="../js/core/services.js"></script><script src="../js/core/diagram.js"></script><script src="../js/core/terrain.js"></script><script src="../js/core/schedule.js"></script><script src="../js/core/economy.js"></script><script src="../js/core/game.js"></script>
+<script src="../js/drive/route.js"></script><script src="../js/drive/train.js"></script><script src="../js/drive/signalling.js"></script><script src="../js/drive/safety.js"></script><script src="../js/drive/service.js"></script><script src="../js/drive/traffic.js"></script><script src="../js/drive/autopilot.js"></script><script src="../js/drive/simulation.js"></script><script src="../js/drive/guide.js"></script>
+<script>
+// 案内だけを見て運転しても、ATSにかからず制限を守れて、駅に止まれるか
+(function (RA) {
+  let failed = 0; const DT = 1 / 30, log = (t) => document.body.append('\n' + t), check = (n, ok, info) => { if (!ok) failed++; log((ok ? 'PASS ' : 'FAIL ') + n + (info !== undefined ? '  [' + info + ']' : '')); };
+  const only = new URLSearchParams(location.search).get('mode');
+  for (const mode of only ? [only] : ['tram', 'metro', 'rail', 'hsr']) {
+    const c = RA.cities[0], g = RA.Game.create(c, 'sandbox'), ids = [3, 1, 2, 5, 0, 4].map((i) => { const x = c.centres[i]; g.do('addStation', { name: x[0], lon: x[1], lat: x[2] }); return g.lastAdded; });
+    g.do('addLine', { stops: ids, mode, level: 'elevated' });
+    const r = new RA.Route(g, g.lines[0]), sim = new RA.Simulation(r, { timetable: RA.makeTimetable(r, 36000) }), t = sim.train, S = sim.service, bad = []; let ats = 0, over = 0, shown = 0, brakeAt = 0;
+    sim.events.on('ats', (e) => { if (e.state === 'brake' || e.state === 'emergency') { ats++; bad.push(Math.round(t.s) + 'm ' + Math.round(t.kmh) + 'km/h ' + (e.reason || '')); } });
+    const pred = []; let guess = null;
+    for (let i = 0; i < 7200 / DT && !S.finished; i++) {
+      sim.safety.idle = 0; const I = RA.guideInfo(sim), p = I.stop, L = I.limits[0], lim = sim.safety.limitKmh; if (L) shown++;
+      if (t.doorTarget === 1) { t.setHandle(-7); if (S.current.state === 'ready' && sim.time >= (S.current.dep || 0)) S.toggleDoors(); }
+      else if (t.v === 0 && p && p.inside && !p.tail) S.toggleDoors();
+      else if (t.doorsClosed && i % 6 === 0) {
+        let need = 0; const cap = Math.min(lim, ...I.limits.filter((x) => x.d < 12 * t.v + 30).map((x) => x.kmh || 99)); if (p && p.state === 'now') need = t.v * t.v / 2 / Math.max(0.3, p.d - 0.3 * t.v); for (const x of I.limits) if (x.state === 'now') need = Math.max(need, (t.v * t.v - (Math.max(0, x.kmh - 2) / 3.6) ** 2) / 2 / Math.max(1, x.d - t.v));
+        const n = need ? -Math.max(1, Math.min(7, Math.round((need - 9.81 * t.grade / 1000) / r.spec.serviceBrake * 7))) : t.kmh > cap - 1 ? -2 : t.kmh > cap - 4 || (p && p.state) || I.limits.some((x) => x.state) ? 0 : 5; t.setHandle(p && p.d < 1 ? -4 : n);
+      }
+      sim.step(DT); if (t.kmh > lim + 2) over++;
+    }
+    const err = S.stops.slice(1).map((x) => (x.error === null ? 99 : x.error));
+    check(RA.modes[mode].name + ' 案内どおりの運転で完走', S.finished && err.every((e) => Math.abs(e) <= 3), '停止誤差 ' + err.map((e) => e.toFixed(1)).join(' ')); check(RA.modes[mode].name + ' ATSにかからない', ats === 0, bad.slice(0, 4).join(' / ')); check(RA.modes[mode].name + ' 制限を守れる', over * DT < 1, (over * DT).toFixed(1) + '秒超過 制限の数' + r.limits.length); check(RA.modes[mode].name + ' 予告が出る', r.limits.length < 2 || shown > 0);
+    // 停止位置の予測: ブレーキをかけた瞬間の予測と、実際に止まった所の差
+    let worst = 0; for (const [n, kmh] of [[-2, 30], [-4, 45], [-7, r.spec.maxKmh * 0.9]]) { const m = new RA.Simulation(r), q = m.train; q.door = q.doorTarget = 0; q.brake = 0; q.s = r.stations[2].s - 40; q.v = kmh / 3.6; q.grade = 0; q.handle = n; const from = q.s, run = RA.brakingDistance(q); for (let i = 0; i < 18000 && q.v !== 0; i++) q.step(1 / 60, { at: () => ({ g: 0 }) }); worst = Math.max(worst, Math.abs(run - (q.s - from))); }
+    check(RA.modes[mode].name + ' 停止位置の予測', worst < 1, '最大のずれ ' + worst.toFixed(2) + 'm');
+    // 解除の距離 = 実際に制限が上がる所
+    let wrong = 0, seen = 0; for (let s = r.stations[0].s; s < r.length; s += 37) { t.s = s; t.v = 0; sim.safety.limitKmh = r.limitAt(s); const u = RA.guideInfo(sim).release; if (!u) continue; seen++; if (!(r.limitAt(s + u.d + 0.5) === u.kmh && r.limitAt(s + u.d - 0.5) < u.kmh)) wrong++; }
+    check(RA.modes[mode].name + ' 解除までの距離', wrong === 0, seen + 'か所');
+  }
+  log(failed ? '=== ' + failed + ' FAILED ===' : '=== ALL PASSED ===');
+})(window.RA);
+</script></body>

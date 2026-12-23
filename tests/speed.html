@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>区間の最高速度のテスト</title><body style="font:14px/1.7 monospace;white-space:pre-wrap">
+<script>window.onerror=(m,f,l)=>document.body.append('\nERROR '+m+' '+f+':'+l+'\n')</script>
+<script src="../js/data/cities.js"></script><script src="../js/data/balance.js"></script><script src="../js/data/vehicles.js"></script>
+<script src="../js/core/util.js"></script><script src="../js/core/alignment.js"></script><script src="../js/core/speed.js"></script><script src="../js/drive/trackplan.js"></script><script src="../js/core/crossings.js"></script><script src="../js/core/services.js"></script><script src="../js/core/diagram.js"></script><script src="../js/core/terrain.js"></script><script src="../js/core/schedule.js"></script><script src="../js/core/economy.js"></script><script src="../js/core/game.js"></script>
+<script src="../js/drive/route.js"></script><script src="../js/drive/train.js"></script><script src="../js/drive/signalling.js"></script><script src="../js/drive/safety.js"></script><script src="../js/drive/service.js"></script><script src="../js/drive/traffic.js"></script><script src="../js/drive/autopilot.js"></script><script src="../js/drive/simulation.js"></script>
+<script>
+(function (RA) {
+  let failed = 0; const log = (t) => document.body.append('\n' + t), check = (n, ok, info) => { if (!ok) failed++; log((ok ? 'PASS ' : 'FAIL ') + n + (info !== undefined ? '  [' + info + ']' : '')); }, only = new URLSearchParams(location.search).get('mode');
+  for (const mode of only ? [only] : ['tram', 'metro', 'rail', 'hsr']) {
+    const c = RA.cities[0], g = RA.Game.create(c, 'sandbox'), M = RA.modes[mode].name + ' ', ids = [3, 1, 2, 5, 0, 4].map((i) => { const x = c.centres[i]; g.do('addStation', { name: x[0], lon: x[1], lat: x[2] }); return g.lastAdded; });
+    g.do('addLine', { stops: ids, mode, level: 'elevated' }); const l = g.lines[0], id = l.id, max = RA.vehicles[mode].maxKmh, key = RA.edgeKey(ids[1], ids[2], mode), at = () => RA.timetable(g, g.line(id), g.line(id).stops);
+    const real = (r) => { const t = RA.makeTimetable(r, 0); return t.slice(1).map((x, i) => x.arr - t[i].dep); }, est = () => { const t = at(); return t.at.slice(1).map((v, i) => (v - t.at[i] - t.dw[i]) * 60); };
+    let r = new RA.Route(g, g.line(id)), a = real(r), b = est(), off = Math.max(...a.map((v, i) => Math.abs(b[i] / v - 1)));
+    check(M + '所要時間が実際の運転と合う', off < 0.05, a.map((v, i) => v + '/' + Math.round(b[i])).join(' ') + ' 秒、差は最大 ' + (off * 100).toFixed(1) + '%');
+    const S = RA.lineSpeeds(g, g.line(id)).sections, back = new RA.Route(g, g.line(id), { reverse: true }); check(M + '自動の速度は向きによらない', back.sections.map((q) => q.kmh).reverse().join() === r.sections.map((q) => q.kmh).join() && S.map((q) => q.kmh).join() === r.sections.map((q) => q.kmh).join(), S.map((q) => q.kmh + (q.curve ? '(曲線' + q.curve + ')' : '')).join(' '));
+    const t0 = at().oneWay, slow = Math.max(25, Math.round(max * 0.5 / 5) * 5); g.do('sectionSpeed', { id, key, kmh: slow }); r = new RA.Route(g, g.line(id));
+    const mid = [r.all[1].to + 30, r.all[2].from - 30], seen = []; for (let s = mid[0]; s < mid[1]; s += 20) seen.push(r.limitAt(s)); check(M + '決めた速度が運転の制限になる', Math.max(...seen) <= slow && r.limitAt(r.all[1].s) >= slow, slow + 'km/h');
+    check(M + '遅くすると時間が延びる', at().oneWay > t0, t0.toFixed(1) + '→' + at().oneWay.toFixed(1) + '分'); a = real(r); b = est(); check(M + '変えた区間も実際の運転と合う', Math.abs(b[1] / a[1] - 1) < 0.05, a[1] + '/' + Math.round(b[1]) + '秒');
+    const copy = RA.Game.fromJSON(JSON.parse(JSON.stringify(g))); check(M + '保存して読み直せる', copy.edges[key].vmax === slow && RA.timetable(copy, copy.lines[0], copy.lines[0].stops).oneWay === at().oneWay); g.undo(); check(M + '元に戻せる', !g.edges[key].vmax && at().oneWay === t0);
+    g.do('sectionSpeed', { id, kmh: 9999 }); check(M + '車両の最高速度は超えない', Object.values(g.edges).every((e) => e.vmax === max)); r = new RA.Route(g, g.line(id)); check(M + '上げても曲線の制限は残る', RA.curveZones(RA.alignment(g, ids, mode, r.half).curves, r.spec).every((z) => r.limitAt(z.from + r.all[0].c - RA.alignment(g, ids, mode, r.half).stationS[0] + 1) <= z.kmh)); g.do('sectionSpeed', { id, kmh: null }); check(M + '自動に戻せる', at().oneWay === t0);
+    g.do('passStop', { id, station: ids[1] }); check(M + '通過すると速い', at().oneWay < t0 - RA.modes[mode].dwell, t0.toFixed(1) + '→' + at().oneWay.toFixed(1) + '分');
+  }
+  log(failed ? '=== ' + failed + ' FAILED ===' : '=== ALL PASSED ===');
+})(window.RA);
+</script></body>

@@ -1,0 +1,89 @@
+// 3D画面全体: 空・光・雨・カメラ
+(function (RA) {
+  const SKY = {
+    day:   { top: 0x5b9bd5, low: 0xd3e4ee, sun: 0xfff4e0, sunI: 2.4, amb: 1.7, ground: 0x9aa191 },
+    dusk:  { top: 0x3d4f7f, low: 0xf0b48a, sun: 0xffb070, sunI: 1.8, amb: 1.1, ground: 0x6c665c },
+    night: { top: 0x05080f, low: 0x151d2b, sun: 0x8fa6d0, sunI: 0.25, amb: 0.4, ground: 0x14171a },
+  };
+  RA.View3D = class {
+    constructor(canvas, sim, env) {
+      this.sim = sim; this.canvas = canvas; this.mode = 0; this.look = { yaw: 0, pitch: 0 }; this.orbit = { yaw: 0.5, pitch: 0.28, dist: 45 }; this.side = null;
+      const rain = env.weather === 'rain', k = { ...SKY[env.time] };
+      if (rain && env.time !== 'night') { k.top = 0x7d878f; k.low = 0xaab2b7; k.sunI *= 0.3; }
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: false });
+      this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      const sc = this.scene = new THREE.Scene(); sc.fog = new THREE.FogExp2(k.low, rain ? 0.0016 : env.time === "night" ? 0.0009 : 0.00022);
+      this.renderer.setClearColor(k.low);
+      this.camera = new THREE.PerspectiveCamera(60, 1, 0.35, 16000);
+      sc.add(new THREE.HemisphereLight(0xffffff, 0x8c8678, k.amb));
+      const sun = this.sun = new THREE.DirectionalLight(k.sun, k.sunI); sc.add(sun, sun.target);
+      if (env.time === 'night') { this.lamp = new THREE.SpotLight(0xfff2d0, 900, 220, 0.35, 0.6, 1.6); sc.add(this.lamp, this.lamp.target); }
+      // 空(上から下への色変化)
+      const geo = new THREE.SphereGeometry(3000, 24, 16), a = new THREE.Color(k.top), b = new THREE.Color(k.low), col = [], q = geo.attributes.position;
+      for (let i = 0; i < q.count; i++) { const c = b.clone().lerp(a, RA.clamp(q.getY(i) / 1400, 0, 1)); col.push(c.r, c.g, c.b); }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      this.sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthTest: false, depthWrite: false })); this.sky.renderOrder = -100; sc.add(this.sky);
+      const src = new RA.TileSource(sim.route.proj);
+      this.ground = new RA.GroundLayer(sc, sim.route, env, src);
+      this.city = new RA.CityLayer(sc, sim.route, env, src, this.renderer);
+      this.railway = new RA.Railway(sc, sim.route, env);
+      this.neighbors = new RA.Neighbors(sc, sim.route, sim.route.neighbors || [], env, this.railway);
+      this.train = new RA.TrainMesh(sc, sim.route, env);
+      this.others = [...sim.oncoming.map((t) => ({ t, m: new RA.TrainMesh(sc, sim.route, env) })), ...(sim.leader ? [{ t: sim.leader, m: new RA.TrainMesh(sc, sim.route, env) }] : [])];
+      this.cab = new RA.Cab(sc, sim.route, env, this.renderer, sun);
+      if (rain) {
+        const n = 2500, p = new Float32Array(n * 6), r = RA.random(5); for (let i = 0; i < n; i++) { const x = r() * 50 - 25, y = r() * 24 - 8, z = r() * 50 - 25; p.set([x, y, z, x, y + 0.7, z], i * 6); }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xc8d4dc, transparent: true, opacity: 0.35 })); this.rain.frustumCulled = false; sc.add(this.rain);
+      }
+      this._input();
+    }
+    _input() {
+      let drag = null; const c = this.canvas;
+      c.onpointerdown = (e) => { drag = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); };
+      c.onpointermove = (e) => {
+        if (!drag) return; const dx = (e.clientX - drag[0]) * 0.004, dy = (e.clientY - drag[1]) * 0.004; drag = [e.clientX, e.clientY];
+        if (this.mode === 0) { this.look.yaw = RA.clamp(this.look.yaw + dx, -2, 2); this.look.pitch = RA.clamp(this.look.pitch + dy, -0.6, 0.6); } else { this.orbit.yaw -= dx; this.orbit.pitch = RA.clamp(this.orbit.pitch + dy, 0.05, 1.4); }
+      };
+      c.onpointerup = () => { drag = null; }; c.ondblclick = () => { this.look = { yaw: 0, pitch: 0 }; };
+      c.onwheel = (e) => { e.preventDefault(); this.orbit.dist = RA.clamp(this.orbit.dist * (1 + Math.sign(e.deltaY) * 0.1), 12, 400); };
+    }
+    setCamera(i) { this.mode = i; this.side = null; }
+    update(dt) {
+      const { sim, camera: cam, canvas } = this, t = sim.train, r = sim.route, w = canvas.clientWidth, h = canvas.clientHeight;
+      const size = this.renderer.getSize(new THREE.Vector2());
+      if (w && h && (size.x !== w || size.y !== h)) { this.renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+      const under = r.kindAt(t.s) === "tunnel", front = r.at(t.s), T = r.terrain;
+      const z = under && r.zones.find((q) => t.s <= q.to), deep = under && this.mode !== 2 && t.s - t.length - 60 > z.from && z.to - t.s > 700; // 地上が見えない深い所では地面と街を描かない
+      this.cab.group.visible = this.renderer.shadowMap.autoUpdate = this.mode === 0; this.train.visible(this.mode !== 0);
+      if (this.mode === 0) {
+        const p = r.at(t.s - 1.65, -0.6);
+        cam.position.set(p.x, p.y + 2.62, p.z); cam.rotation.set(Math.atan(p.g / 1000) - 0.09 + this.look.pitch, -p.h + this.look.yaw, 0, 'YXZ');
+      } else if (this.mode === 1 && !under) {
+        const m = r.at(t.s - Math.min(30, t.length / 2)), a = -m.h + this.orbit.yaw, d = this.orbit.dist, e = this.orbit.pitch;
+        cam.position.set(m.x + Math.sin(a) * Math.cos(e) * d, m.y + 2 + Math.sin(e) * d, m.z + Math.cos(a) * Math.cos(e) * d); cam.position.y = Math.max(cam.position.y, T.height(cam.position.x, cam.position.z) + 3); cam.lookAt(m.x, m.y + 2.5, m.z);
+      } else if (this.mode === 1 || under) { // 地下では後ろから追う
+        const p = r.at(t.s - t.length - 14, (r.extent(t.s).L + r.extent(t.s).R) / 2), q = r.at(t.s - t.length + 10, 0); cam.position.set(p.x, p.y + 4, p.z); cam.lookAt(q.x, q.y + 2, q.z);
+      } else {
+        if (this.side === null || t.s - t.length - this.side > 60 || this.side - t.s > 250) this.side = t.s + (t.v > 3 ? 160 : 40);
+        const p = r.at(this.side, r.kindAt(this.side) === 'tunnel' ? 1.9 : r.extent(this.side).l - 3); cam.position.set(p.x, r.kindAt(this.side) === "tunnel" ? p.y + 4 : Math.max(p.y + 2.4, T.height(p.x, p.z) + 2.2), p.z); cam.lookAt(front.x, front.y + 2, front.z);
+      }
+      this.sky.position.copy(cam.position);
+      this.sun.target.position.set(front.x, front.y, front.z); this.sun.position.set(front.x + 300, front.y + 420, front.z + 260);
+      if (this.lamp) { const f = r.at(t.s + 60); this.lamp.position.set(front.x, front.y + 2, front.z); this.lamp.target.position.set(f.x, f.y, f.z); }
+      if (this.rain) { this.rain.visible = !under; this.rain.position.set(cam.position.x, cam.position.y - (performance.now() * 0.018 % 8), cam.position.z); }
+      this.railway.update(sim, t.s); this.city.update(front, [0, 200, 400, 600, 800].map((d) => r.at(t.s + d))); this.city.group.visible = !deep; this.ground.update(front, deep); this.neighbors.update(front, dt, deep);
+      this.train.place(t.s); { const st = r.stations.reduce((a, x) => (Math.abs(x.s - t.s) < Math.abs(a.s - t.s) ? x : a)); this.train.setDoors(t.door, r.doorsRight(st) ? 1 : -1); } if (this.mode === 0) this.cab.update(sim);
+      for (const o of this.others) {
+        const s = o.t.s, on = o.t.active && Math.abs(s - t.s) < 1600; o.m.visible(on);
+        if (on) { o.m.place(s, o.t.dir); o.m.setDoors(o.t.v === 0 ? RA.clamp(Math.min(o.t.dwell, 25 - o.t.dwell) / 2, 0, 1) : 0); }
+      }
+      this.renderer.render(this.scene, cam);
+    }
+    // 発車する駅のまわりの読み込み具合(読み込み画面に出す)
+    progress() {
+      const r = this.sim.route, s = this.sim.train.s, p = r.at(s), R = 700;
+      return { map: this.city.group.visible ? this.city.progress(p, R) : [1, 1], photo: this.ground.progress(p, R), building: this.city.group.visible ? this.city.plateau.progress([0, 200, 400].map((d) => r.at(s + d))) : [1, 1] };
+    }
+    dispose() { this.city.dispose(); this.scene.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); this.renderer.dispose(); this.renderer.forceContextLoss(); }
+  };
+})(window.RA = window.RA || {});

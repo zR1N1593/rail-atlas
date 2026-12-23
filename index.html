@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rail Atlas(仮)</title>
+  <link rel="stylesheet" href="lib/maplibre-gl.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="map"></div>
+  <canvas id="trains"></canvas>
+  <div id="start"><div class="card"><h1>Rail Atlas</h1><p>地図を読み込んでいます…</p></div></div>
+  <div id="game" hidden>
+    <header id="topbar"></header>
+    <nav id="tabs"></nav>
+    <aside id="panel"></aside>
+    <aside id="inspector" hidden></aside>
+    <div id="tools"></div>
+    <section id="blueprint" hidden></section>
+  </div>
+  <div id="drive" hidden></div>
+  <div id="toast" role="status"></div>
+  <!-- 読み込み順 = 依存順。file:// で直接開けるように ES modules は使っていない -->
+  <script src="lib/maplibre-gl.js"></script>
+  <script src="js/data/cities.js"></script>
+  <script src="lib/three.min.js"></script>
+  <script src="js/data/balance.js"></script>
+  <script src="js/data/vehicles.js"></script>
+  <script src="js/data/plateau.js"></script>
+  <script src="js/core/util.js"></script>
+  <script src="js/core/alignment.js"></script>
+  <script src="js/core/speed.js"></script>
+  <script src="js/drive/trackplan.js"></script>
+  <script src="js/core/crossings.js"></script>
+  <script src="js/core/services.js"></script><script src="js/core/diagram.js"></script>
+  <script src="js/core/terrain.js"></script>
+  <script src="js/core/demand.js"></script>
+  <script src="js/core/schedule.js"></script>
+  <script src="js/core/assignment.js"></script>
+  <script src="js/core/economy.js"></script>
+  <script src="js/core/game.js"></script>
+  <script src="js/core/saves.js"></script>
+  <script src="js/core/trainsworld7.js"></script>
+  <script src="js/core/trainsworld.js"></script>
+  <script src="js/map/mapview.js"></script>
+  <script src="js/map/trains.js"></script>
+  <script src="js/map/tools.js"></script>
+  <script src="js/ui/import.js"></script>
+  <script src="js/ui/start.js"></script>
+  <script src="js/ui/panels.js"></script>
+  <script src="js/ui/tracks.js"></script>
+  <script src="js/ui/services.js"></script>
+  <script src="js/ui/clear.js"></script>
+  <script src="js/ui/timetable.js"></script>
+  <script src="js/ui/inspector.js"></script>
+  <script src="js/ui/speeds.js"></script>
+  <script src="js/ui/hud.js"></script>
+  <script src="js/drive/route.js"></script>
+  <script src="js/drive/train.js"></script>
+  <script src="js/drive/signalling.js"></script>
+  <script src="js/drive/safety.js"></script>
+  <script src="js/drive/service.js"></script>
+  <script src="js/drive/traffic.js"></script>
+  <script src="js/drive/autopilot.js"></script>
+  <script src="js/drive/simulation.js"></script>
+  <script src="js/drive/audio.js"></script>
+  <script src="js/world3d/tiles.js"></script>
+  <script src="lib/textures.js"></script>
+  <script src="js/world3d/kit.js"></script>
+  <script src="js/world3d/surface.js"></script>
+  <script src="js/world3d/photo.js"></script>
+  <script src="js/world3d/ground.js"></script>
+  <script src="lib/draco_decoder.js"></script>
+  <script src="js/world3d/plateau-worker.js"></script>
+  <script src="js/world3d/plateau.js"></script>
+  <script src="js/world3d/facade.js"></script>
+  <script src="js/world3d/city.js"></script>
+  <script src="js/world3d/railway.js"></script>
+  <script src="js/world3d/carbody.js"></script>
+  <script src="js/world3d/trainmesh.js"></script>
+  <script src="js/world3d/cab.js"></script>
+  <script src="js/world3d/neighbors.js"></script>
+  <script src="js/world3d/view.js"></script>
+  <script src="js/drive/prepare.js"></script>
+  <script src="js/drive/guide.js"></script>
+  <script src="js/drive/drivemap.js"></script>
+  <script src="js/ui/loading.js"></script>
+  <script src="js/drive/drive.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
