@@ -25,14 +25,16 @@
 
   RA.planStations = function (route) {
     const routes = [route, ...(route.neighbors || [])], T = route.terrain, tracks = new Tracks(routes), count = route.riders || {}, stops = [], plans = [];
-    routes.forEach((r, i) => r.all.forEach((st) => { const e = r.extent(st.c), p = r.at(st.c, (e.l + e.r) / 2); stops.push({ r, st, main: i === 0, x: p.x, z: p.z, y: p.y, d: p.d, h: p.h, half: r.half, kind: r.kindAt(st.c) === 'tunnel' ? 'under' : p.d >= 4.5 ? 'high' : 'low', plats: r.platforms(st).map((q) => ({ l: q.l, r: q.r, isle: q.left !== null && q.right !== null })) }); }));
+    routes.forEach((r, i) => r.all.forEach((st) => { if (st.node) return; const e = r.extent(st.c), p = r.at(st.c, (e.l + e.r) / 2); stops.push({ r, st, main: i === 0, x: p.x, z: p.z, y: p.y, d: p.d, h: p.h, half: r.half, kind: r.kindAt(st.c) === 'tunnel' ? 'under' : p.d >= 4.5 ? 'high' : 'low', plats: r.platforms(st).map((q) => ({ l: q.l, r: q.r, isle: q.left !== null && q.right !== null })) }); }));
     if (route.mode === 'tram') return []; // 路面電車の停留所には駅舎を作らない
     // 同じ駅をまとめる
     const root = stops.map((_, i) => i), find = (i) => { while (root[i] !== i) i = root[i]; return i; }, cells = new Map();
-    stops.forEach((a, i) => { const k = [Math.floor(a.x / 400), Math.floor(a.z / 400)]; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) for (const j of cells.get((k[0] + u) + ',' + (k[1] + v)) || []) { const b = stops[j], d = Math.hypot(a.x - b.x, a.z - b.z); if ((a.r.mode !== 'tram' && b.r.mode !== 'tram') && (a.st.id === b.st.id || d < 100 || (a.st.name === b.st.name && d < 400))) root[find(i)] = find(j); } const q = k.join(); if (!cells.has(q)) cells.set(q, []); cells.get(q).push(i); });
+    stops.forEach((a, i) => { const k = [Math.floor(a.x / 400), Math.floor(a.z / 400)]; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) for (const j of cells.get((k[0] + u) + ',' + (k[1] + v)) || []) { const b = stops[j], d = Math.hypot(a.x - b.x, a.z - b.z); if ((a.r.mode !== 'tram' && b.r.mode !== 'tram') && (a.st.id === b.st.id || d < 100 || (a.st.name === b.st.name && d < 400) || (route.tied && route.tied(a.st.id, b.st.id)))) root[find(i)] = find(j); } const q = k.join(); if (!cells.has(q)) cells.set(q, []); cells.get(q).push(i); });
     const sets = new Map(); stops.forEach((a, i) => { if (a.r.mode === 'tram') return; const k = find(i); if (!sets.has(k)) sets.set(k, []); sets.get(k).push(a); });
 
+    const drawn = (route.halls || []).map((h) => h.pts.map(([lon, lat]) => { const p = route.proj.toXZ(lon, lat); return [p.x, p.z]; })); // 自分で描いた駅舎の中にある駅には、自動の駅舎を作らない
     for (const set of sets.values()) {
+      if (drawn.length && set.some((a) => drawn.some((r) => RA.inside(r, a.x, a.z)))) continue;
       set.sort((a, b) => b.main - a.main || (count[b.st.id] || 0) - (count[a.st.id] || 0));
       const ids = [...new Set(set.map((a) => a.st.id))], riders = ids.reduce((n, id) => n + (count[id] || 0), 0), rank = riders ? RA.stationRank(riders) : Math.min(2, new Set(set.map((a) => a.r.color)).size - 1), lines = [...new Map(set.map((a) => [a.r.name, a.r.color])).entries()], first = set[0], rnd = RA.random(Math.abs(first.st.id * 131 + 7));
       const P = { name: first.st.name, x: first.x, z: first.z, riders, rank, lines, parts: [], signs: [], hubs: [], sites: [] };

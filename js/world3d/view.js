@@ -25,6 +25,7 @@
       this.sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthTest: false, depthWrite: false })); this.sky.renderOrder = -100; sc.add(this.sky);
       const src = new RA.TileSource(sim.route.proj);
       this.stations = new RA.Stations(sc, sim.route, env); // 駅舎。敷地(route.sites)を地面と街より先に決める
+      this.halls = new RA.Halls(sc, sim.route, env); // 地図で輪郭を描いた駅舎(hall.js)
       this.ground = new RA.GroundLayer(sc, sim.route, env, src);
       this.city = new RA.CityLayer(sc, sim.route, env, src, this.renderer);
       this.stations.city = this.city; this.stations.ground = this.ground; // 駅前の空き地を埋めるのに使う
@@ -95,7 +96,7 @@
       this.sun.target.position.set(front.x, front.y, front.z); this.sun.position.set(front.x + 300, front.y + 420, front.z + 260);
       if (this.lamp) { const f = r.at(t.s + 60); this.lamp.position.set(front.x, front.y + 2, front.z); this.lamp.target.position.set(f.x, f.y, f.z); }
       if (this.rain) { this.rain.visible = !under; this.rain.position.set(cam.position.x, cam.position.y - (performance.now() * 0.018 % 8), cam.position.z); }
-      const far = RA.rangeFor(this.env); this.railway.update(sim, es, far.rail, bird ? far.rail : undefined); this.city.update(eye, es); this.city.group.visible = !deep; this.ground.update(eye, deep); this.stations.update(eye, far.city, deep); this.neighbors.time = sim.time; this.neighbors.update(eye, dt, deep);
+      const far = RA.rangeFor(this.env); this.railway.update(sim, es, far.rail, bird ? far.rail : undefined); this.city.update(eye, es); this.city.group.visible = !deep; this.ground.update(eye, deep); this.halls.update(eye, far.city, deep); this.stations.update(eye, far.city, deep); this.neighbors.time = sim.time; this.neighbors.update(eye, dt, deep);
       this.train.place(t.s); { const st = r.stations.reduce((a, x) => (Math.abs(x.s - t.s) < Math.abs(a.s - t.s) ? x : a)); this.train.setDoors(t.door, r.doorsRight(st) ? 1 : -1); } if (this.mode === 0) this.cab.update(sim);
       if (sim.diagram) { const near = sim.oncoming.filter((x) => x.active && Math.abs(x.s - t.s) < far.trains + 600).sort((a, b) => Math.abs(a.s - t.s) - Math.abs(b.s - t.s)), free = this.others.filter((o) => o.on), keep = new Set(near.slice(0, free.length)); for (const o of free) if (o.t && !keep.has(o.t)) { o.t = null; o.m.visible(false); } const has = new Set(free.map((o) => o.t)); for (const x of keep) if (!has.has(x)) free.find((o) => !o.t).t = x; }
       for (const o of this.others) {
