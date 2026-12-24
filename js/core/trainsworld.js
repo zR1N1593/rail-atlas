@@ -108,7 +108,7 @@
     for (const l of seq) for (const [w, ids] of [[ways.get(l).out, good(l.stops)], [ways.get(l).back, good(l.back)]]) if (w) w.stops.forEach((s, i) => { if (!stopped.has(ids[i])) stopped.set(ids[i], new Set()); stopped.get(ids[i]).add(s.d ? s.lane : s.n - 1 - s.lane); });
     for (const l of seq) {
       const ids = l.stops.filter((s, i, a) => s !== a[i - 1] && tw.stations.get(s).x !== undefined); if (ids.length < 2) continue;
-      const vias = [], levels = [], profiles = [], tracks = [], lens = [], rads = [], way = ways.get(l), run = {}; let km = 0, arrive, tram = 0, missing = 0;
+      const vias = [], levels = [], profiles = [], tracks = [], lens = [], rads = [], rails = [], way = ways.get(l), run = {}; let km = 0, arrive, tram = 0, missing = 0;
       for (let i = 1; i < ids.length; i++) {
         const A = tw.stations.get(ids[i - 1]), B = tw.stations.get(ids[i]), path = way.out ? way.out.segs[i - 1] : RA.twPath(tw, shapes, A, B, arrive), g = G(A.y); let pts = [A, B], len = RA.dist(A, B) * 1000, ctl = null;
         const quad = {}, use = {};
@@ -126,9 +126,10 @@
         const avg = pts.reduce((s, p) => s + (p.level || 0), 0) / pts.length;
         ctl = ctl || []; vias.push(ctl.map((p) => { const q = lonLat(p.x, p.y); return [q.lon, q.lat]; })); rads.push(path ? ctl.map((p) => Math.round(p.r * 10) / 10) : null); levels.push(avg > 0.5 ? 'elevated' : avg < -0.5 ? 'tunnel' : 'ground'); profiles.push(prof);
         const main = +Object.entries(quad).sort((a, b) => b[1] - a[1]).map((e) => e[0])[0] || 2; tracks.push(main);
+        const big = path && path.legs.filter((q) => tw.edges[q.e].tracks === main).sort((p, q) => Math.abs(q.to - q.from) - Math.abs(p.to - p.from))[0], dirs = big && tw.edges[big.e].dirs, own1 = dirs && dirs.length === main ? dirs.map((d) => (d ? { dir: d } : {})) : null; rails.push(own1 && (big.d ? own1 : RA.flipRails(own1))); // 線路1本ずつの向き
         // この区間で走る線路(進む向きに見て左から何本目か)。標準と違うときだけ残す
         const laneIn = (p) => { const w = {}; for (const q of p.legs) if (q.n === main) w[q.lane] = (w[q.lane] || 0) + Math.abs(q.to - q.from); return +Object.entries(w).sort((a, b) => b[1] - a[1])[0][0]; }, std = RA.ownIndex(main);
-        if (main === 1 && way.out && way.back) { const B2 = good(l.back), k = B2.findIndex((s, j) => s === ids[i] && B2[j + 1] === ids[i - 1]), mine = new Set(path.legs.filter((q) => q.n === 1).map((q) => q.e)); if (k >= 0 && !way.back.segs[k].legs.some((q) => q.n === 1 && mine.has(q.e))) tracks[tracks.length - 1] = 2; } // 往路と復路が別々の1線を通るなら、あわせて複線とみなす
+        if (main === 1 && way.out && way.back) { const B2 = good(l.back), k = B2.findIndex((s, j) => s === ids[i] && B2[j + 1] === ids[i - 1]), mine = new Set(path.legs.filter((q) => q.n === 1).map((q) => q.e)); if (k >= 0 && !way.back.segs[k].legs.some((q) => q.n === 1 && mine.has(q.e))) { tracks[tracks.length - 1] = 2; rails[rails.length - 1] = null; } } // 往路と復路が別々の1線を通るなら、あわせて複線とみなす
         if (way.out && laneIn(path) !== std) run[ids[i - 1] + '>' + ids[i]] = laneIn(path);
         if (way.back) { const B2 = good(l.back), k = B2.findIndex((s, j) => s === ids[i] && B2[j + 1] === ids[i - 1]); if (k >= 0) { const p = way.back.segs[k], ok = p.legs.some((q) => q.n === main); if (ok && laneIn(p) !== std) run[ids[i] + '>' + ids[i - 1]] = laneIn(p); } } lens.push(Math.round(len)); km += len / 1000;
       }
@@ -144,7 +145,7 @@
         if (n >= 3 || out > 0 || back === 0) plat[k] = { ...(out === undefined ? {} : { out }), ...(back === undefined ? {} : { back }) };
       });
       const gap = km / (ids.length - 1), deep = levels.reduce((a, v, i) => a + (v === 'tunnel' ? lens[i] : 0), 0) / 1000, mode = tram > km * 500 ? 'tram' : gap > 15 ? 'hsr' : deep > km * 0.6 ? 'metro' : 'rail', group = tw.groups.find((q) => q.id === l.group);
-      out.push({ name: l.name, color: l.color, mode, km, vias, levels, profiles, tracks, lens, rads, missing, layouts, plat, run, symbol: l.symbol || l.name.slice(0, 1), group: group ? group.name : null, cars: l.cars,
+      out.push({ name: l.name, color: l.color, mode, km, vias, levels, profiles, tracks, rails, lens, rads, missing, layouts, plat, run, symbol: l.symbol || l.name.slice(0, 1), group: group ? group.name : null, cars: l.cars,
         periods: l.headway.some(Boolean) ? { trains: l.trains, headway: l.headway } : null, weekend: l.weekend || null,
         stops: ids.map((k) => { const s = tw.stations.get(k); return { key: k, name: s.name, lon: s.lon, lat: s.lat, ...(s.length ? { len: s.length } : {}) }; }) });
     }

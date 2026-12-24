@@ -59,7 +59,7 @@
       const stops = b.stops.slice(from, to + 1), skip = new Set(pass), l = { id: g.nextId++, name: (String(name || '').trim() || RA.serviceName(b, kind)).slice(0, 40), kind, color: /^#[0-9a-f]{6}$/i.test(color || '') ? color : b.color, mode: b.mode, level: b.level, stops, builtStops: [], cars: b.cars, headway: b.headway };
       l.symbol = String(symbol || '').trim().slice(0, 4) || kind[0];
       const passing = [...new Set(stops.slice(1, -1))].filter((x) => (skip.has(x) || RA.isNode(g, x)) && x !== stops[0]); if (passing.length) l.pass = passing;
-      for (const k of ['layouts', 'plat', 'run']) if (b[k]) l[k] = JSON.parse(JSON.stringify(b[k])); for (const k of ['lane', 'pair']) if (b[k]) l[k] = b[k]; if (b.train) l.train = { ...b.train };
+      for (const k of ['layouts', 'plat', 'run', 'fit']) if (b[k]) l[k] = JSON.parse(JSON.stringify(b[k])); for (const k of ['lane', 'pair']) if (b[k]) l[k] = b[k]; if (b.train) l.train = { ...b.train };
       if (b.tail) { const t = { start: !!b.tail.start && from === 0, end: !!b.tail.end && to === last }; if (t.start || t.end) l.tail = t; }
       if (!b.group) { b.group = g.nextId++; g.groups.push({ id: b.group, name: b.name }); } l.group = b.group;
       if (other) RA.useOtherTracks(g, l);
@@ -89,7 +89,7 @@
     // --- 線路の本数・駅の形・番線など。軌道の番号は、線路では駅IDの小さい側から見て、駅では路線の向きに見て、左から 0,1,2…
     trackCount(g, { id, key, tracks, spacing }) { // key を省くと路線の全区間
       const l = g.line(id), keys = key ? [key] : [...new Set(g.edgeKeys(l.stops, l.mode))];
-      for (const k of keys) { const e = g.edges[k]; if (g.locked(e)) return '開業した線路は変えられません'; if (tracks !== undefined) { e.tracks = RA.clamp(Math.round(+tracks) || 2, 1, 16); if (e.cross) e.cross = e.cross.filter((c) => c.a < e.tracks && c.b < e.tracks); } if (spacing !== undefined) e.spacing = RA.clamp(+spacing || 3.8, 3.8, 20); }
+      for (const k of keys) { const e = g.edges[k]; if (g.locked(e)) return '開業した線路は変えられません'; if (tracks !== undefined) { e.tracks = RA.clamp(Math.round(+tracks) || 2, 1, 16); RA.sizeRails(e); if (e.cross) e.cross = e.cross.filter((c) => c.a < e.tracks && c.b < e.tracks); } if (spacing !== undefined) e.spacing = RA.clamp(+spacing || 3.8, 3.8, 20); }
     },
     // 区間の最高速度(km/h)。null で線形からの自動に戻す。key を省くと路線の全区間。編成が足りなくなれば買い足す
     sectionSpeed(g, { id, key, kmh }) {
@@ -105,16 +105,16 @@
     },
     dropCross(g, { key, index }) { const e = g.edges[key]; if (g.locked(e)) return '開業した線路は変えられません'; e.cross.splice(index, 1); if (!e.cross.length) delete e.cross; },
     stationLayout(g, { id, station, layout }) { // 駅の断面。null で自動に戻す
-      const l = g.line(id); if (!layout) { if (l.layouts) delete l.layouts[station]; if (l.plat) delete l.plat[station]; return; }
+      const l = g.line(id); if (l.fit) delete l.fit[station]; if (!layout) { if (l.layouts) delete l.layouts[station]; if (l.plat) delete l.plat[station]; return; }
       const c = RA.checkLayout(layout); if (c.error) return c.error; const n = RA.layoutTracks(c.layout); (l.layouts = l.layouts || {})[station] = c.layout;
       const p = l.plat && l.plat[station]; if (p) for (const d of ['out', 'back']) if (p[d] >= n) delete p[d];
     },
-    platformFor(g, { id, station, dir, track }) { const l = g.line(id), all = (l.plat = l.plat || {}), p = (all[station] = all[station] || {}); if (track === null) delete p[dir]; else p[dir] = Math.round(track); if (!Object.keys(p).length) delete all[station]; },
+    platformFor(g, { id, station, dir, track }) { const l = g.line(id); if (l.fit) delete l.fit[station]; const all = (l.plat = l.plat || {}), p = (all[station] = all[station] || {}); if (track === null) delete p[dir]; else p[dir] = Math.round(track); if (!Object.keys(p).length) delete all[station]; },
     passStop(g, { id, station }) { // 停車と通過(経由地点)を切り替える
       const l = g.line(id); if (RA.isNode(g, station)) return '分岐点には停車できません'; if (station === l.stops[0] || station === l.stops[l.stops.length - 1]) return '始発駅と終着駅は通過にできません';
       const p = new Set(l.pass || []); if (p.has(station)) p.delete(station); else p.add(station); if (p.size) l.pass = [...p]; else delete l.pass;
     },
-    lineLane(g, { id, lane, pair }) { const l = g.line(id); delete l.run; if (lane !== undefined) { lane = RA.clamp(Math.round(+lane) || 0, -8, 8); if (lane) l.lane = lane; else delete l.lane; } if (pair !== undefined) { if (pair) l.pair = true; else delete l.pair; } },
+    lineLane(g, { id, lane, pair }) { const l = g.line(id); delete l.run; for (const s in l.fit || {}) for (const k of ['layouts', 'plat']) if (l[k]) delete l[k][s]; delete l.fit; if (lane !== undefined) { lane = RA.clamp(Math.round(+lane) || 0, -8, 8); if (lane) l.lane = lane; else delete l.lane; } if (pair !== undefined) { if (pair) l.pair = true; else delete l.pair; } },
     // 環状線の終点(1周の区切り)を変える。station を省くと自動。同じ系統の環状線もそろえる
     loopEnd(g, { id, station }) {
       const l = g.line(id); if (!RA.isLoop(l.stops)) return '環状線ではありません'; if (station === undefined) station = RA.bestLoopEnd(g, l); if (!l.stops.includes(station)) return 'この駅は路線に含まれていません'; if (!RA.loopEnds(g, l).includes(station)) return '通過する種別がある駅は終点にできません';
@@ -151,13 +151,13 @@
           return ids.get(s.key);
         });
         l.vias.forEach((v, i) => { const a = stops[i], b = stops[i + 1], k = RA.edgeKey(a, b, l.mode); if (g.edges[k]) return; const e = g.edges[k] = { level: l.levels[i], built, via: a < b ? v : [...v].reverse() };
-          if (l.profiles) e.lv = a < b ? l.profiles[i] : l.profiles[i].map(([t, q]) => [Math.round((1 - t) * 1000) / 1000, q]).reverse(); if (l.tracks) e.tracks = l.tracks[i]; if (l.spacing) e.spacing = l.spacing; if (l.rads && l.rads[i]) { e.rad = a < b ? l.rads[i] : [...l.rads[i]].reverse(); e.km = l.lens[i] / 1000; } });
+          if (l.profiles) e.lv = a < b ? l.profiles[i] : l.profiles[i].map(([t, q]) => [Math.round((1 - t) * 1000) / 1000, q]).reverse(); if (l.tracks) e.tracks = l.tracks[i]; if (l.spacing) e.spacing = l.spacing; if (l.rads && l.rads[i]) { e.rad = a < b ? l.rads[i] : [...l.rads[i]].reverse(); e.km = l.lens[i] / 1000; } if (l.rails && l.rails[i]) { e.rails = a < b ? l.rails[i] : RA.flipRails(l.rails[i]); RA.sizeRails(e); } });
         let group = null; if (l.group) { const q = g.groups.find((x) => x.name === l.group); group = q ? q.id : g.nextId++; if (!q) g.groups.push({ id: group, name: l.group.slice(0, 40) }); }
         g.lines.push({ id: g.nextId++, name: l.name.slice(0, 40) || '路線', color: l.color, mode: l.mode, level: l.levels[0], stops, builtStops: built ? [...stops] : [], headway: RA.balance.headway.default, cars: l.cars || RA.modes[l.mode].defaultCars,
           ...(l.symbol ? { symbol: l.symbol.slice(0, 4) } : {}), ...(group ? { group } : {}), ...(l.periods ? { periods: l.periods } : {}), ...(l.weekend ? { weekend: l.weekend } : {}), ...(l.run && Object.keys(l.run).length ? { run: Object.fromEntries(Object.entries(l.run).map(([k, v]) => [k.split('>').map((x) => ids.get(+x)).join('>'), v])) } : {}), ...(l.lane ? { lane: l.lane } : {}), ...(l.pair ? { pair: true } : {}), ...(l.layouts ? { layouts: Object.fromEntries(Object.entries(l.layouts).map(([k, v]) => [ids.get(+k), v])) } : {}), ...(l.plat ? { plat: Object.fromEntries(Object.entries(l.plat).map(([k, v]) => [ids.get(+k), v])) } : {}) });
         g.lastAdded = g.lines[g.lines.length - 1].id;
       }
-      for (const l of g.lines.slice(-lines.length)) if (RA.isLoop(l.stops)) ops.loopEnd(g, { id: l.id }); // 環状線の終点を選ぶ
+      RA.relaxRails(g); for (const l of g.lines.slice(-lines.length)) if (RA.isLoop(l.stops)) ops.loopEnd(g, { id: l.id }); // 環状線の終点を選ぶ
       if (built) g.buyFleet((l) => l.builtStops);
     },
     removeLine(g, { id }) { g.lines = g.lines.filter((l) => l.id !== id); },
@@ -262,7 +262,7 @@
       const before = this._snapshot();
       const err = ops[op](this, args);
       if (err) { this._restore(before); return err; }
-      this._syncEdges();
+      this._syncEdges(); const bad = RA.fixRails && RA.fixRails(this); if (bad) { this._restore(before); return bad; }
       this.undoStack.push(before);
       if (this.undoStack.length > 100) this.undoStack.shift();
       this.redoStack = [];
@@ -367,6 +367,7 @@
       for (const k of SAVED) { if (d[k] === undefined && k in DEFAULTS) d[k] = Array.isArray(DEFAULTS[k]) ? [] : DEFAULTS[k]; if (d[k] === undefined) throw new Error('セーブデータが壊れています(' + k + ')'); g[k] = d[k]; }
       const ids = new Set(g.stations.map((s) => s.id));
       for (const e of Object.values(g.edges)) {
+        if (e.rails && !(Array.isArray(e.rails) && e.rails.length === (e.tracks || 2) && e.rails.every((r) => r && typeof r === 'object'))) delete e.rails;
         if (!RA.levels[e.level] || (e.tracks !== undefined && !(e.tracks >= 1 && e.tracks <= 16)) || (e.cross && !Array.isArray(e.cross)) || (e.vmax !== undefined && !(e.vmax >= 25 && e.vmax <= 400)) || (e.rad && !(Array.isArray(e.rad) && e.via && e.rad.length === e.via.length && e.rad.every((v) => v >= 0))) || (e.via && !e.via.every((v) => v.length === 2 && v.every(Number.isFinite)))) throw new Error("セーブデータが壊れています(線路)");
       }
       for (const l of g.lines) {

@@ -124,8 +124,9 @@
       const v = withVia && this.map.queryRenderedFeatures(box, { layers: ["vias"] })[0];
       if (v) return { type: "via", key: v.properties.key, index: v.properties.index };
       const more = RA.pickEdit(this, pt, box, withVia); if (more) return more;
+      const r = RA.pickRail(this, pt); if (r && this.railEdit) return r;
       const l = this.map.queryRenderedFeatures(pt, { layers: ["line-pick"] })[0];
-      return l ? { type: "line", id: l.properties.id, edge: l.properties.edge } : RA.pickTrack(this, pt);
+      return l ? { type: "line", id: l.properties.id, edge: l.properties.edge, ...(r && r.edge === l.properties.edge ? { rail: r.rail } : {}) } : r || RA.pickTrack(this, pt);
     }
     // 画面上で一番近い地名を駅名の候補にする
     placeName(pt) {

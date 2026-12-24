@@ -32,7 +32,7 @@
       this.zones = this._zones();
       // 渡り線は急な曲線と同じ扱いで減速する
       const shift = this.plan.links.filter((l) => l.own).map((l) => { const d = Math.abs(this.plan.offset(l.a, l.s0) - this.plan.offset(l.b, l.s1)), L = l.s1 - l.s0; return { from: l.s0, to: l.s1, radius: L * L / (6 * d || 1) }; });
-      const edges = stops.slice(1).map((id, i) => ({ edge: game.edges[RA.edgeKey(stops[i], id, line.mode)], along: stops[i] < id }));
+      const edges = stops.slice(1).map((id, i) => ({ edge: game.edges[RA.edgeKey(stops[i], id, line.mode)], along: stops[i] < id, cap: RA.railVmax ? RA.railVmax(game, line, stops[i], id) : undefined }));
       this.sections = RA.sectionSpeeds(al, RA.curveZones(al.curves, spec), spec, edges); // 区間ごとの最高速度
       this.limits = RA.speedLimits(RA.curveZones([...al.curves, ...shift].sort((a, b) => a.from - b.from), spec), this.sections, spec, this.half, this.length);
       this.signals = this._signals();

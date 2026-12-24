@@ -66,8 +66,8 @@
       if (this.now) return this.now.click && this.now.click(this, e);
       const hit = this.app.view.pick(e.point), sel = this.app.selection;
       if (this.tool === 'select') { // 選んである路線の線路をもう一度押すと、その区間を選ぶ。Shift で足していく
-        if (e.originalEvent.detail > 1) return; const key = hit && hit.edge; if (key && e.originalEvent.shiftKey) { const s = sel && sel.type === 'tracks' ? sel : { keys: [], stations: [] }; return RA.pickTracks(this.app, s.keys.includes(key) ? s.keys.filter((k) => k !== key) : [...s.keys, key], s.stations); }
-        if (hit && (hit.type === 'track' || (hit.type === 'line' && sel && sel.type === 'line' && sel.id === hit.id))) return RA.pickTracks(this.app, [key]); return this.app.select(hit);
+        if (e.originalEvent.detail > 1) return; const key = hit && hit.edge; if (key && e.originalEvent.shiftKey) return RA.pickOne(this.app, hit, true);
+        if (hit && (hit.type === 'track' || (hit.type === 'line' && sel && sel.type === 'line' && sel.id === hit.id))) return RA.pickOne(this.app, hit, false); return this.app.select(hit);
       }
       const existing = hit && hit.type === 'station' ? hit.id : null;
       // 路線を引く
@@ -84,7 +84,7 @@
       this.app.refresh();
     }
     _double(e) { // 線路のダブルクリック: 設計中なら曲げるための点を足す。開業した線路は分岐点までまとめて選ぶ
-      const g = this.app.game, h = this.app.view.pick(e.point, true); if (!h || !h.edge) return; if (g.locked(g.edges[h.edge])) return RA.pickTracks(this.app, RA.trackRun(g, h.edge));
+      const g = this.app.game, h = this.app.view.pick(e.point, true); if (!h || !h.edge) return; if (g.locked(g.edges[h.edge])) return RA.pickAlong(this.app, h, false);
       if (this.app.do('addVia', { key: h.edge, index: this._segment(h.edge, e.point), lon: e.lngLat.lng, lat: e.lngLat.lat })) RA.pickTracks(this.app, [h.edge]);
     }
     // 作っている路線から駅を外す。この路線のために置いた駅なら、地図からも消す

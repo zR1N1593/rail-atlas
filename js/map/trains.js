@@ -23,9 +23,9 @@
         const zoom = RA.clamp((view.map.getZoom() - 8.5) / 4, 0.3, 1), width = (RA.modes[l.mode].width + 2) * (0.5 + zoom * 0.5), len = (8 + l.cars) * zoom; // 広い範囲を見ているときは小さく
         for (const p of now.get(l.id) || []) {
           let a = l.builtStops[p.seg], b = l.builtStops[p.seg + 1], t = p.t;
-          const key = l.id + ":" + Math.min(a, b) + "|" + Math.max(a, b), off = view.offsets[key] || 0, path = pathOf(key);
+          const key = l.id + ":" + Math.min(a, b) + "|" + Math.max(a, b), path = pathOf(key);
           if (!path) continue;
-          if (a > b) { [a, b] = [b, a]; t = 1 - t; }
+          const up = p.dir > 0, x0 = a, y0 = b; if (a > b) { [a, b] = [b, a]; t = 1 - t; } const rail = RA.railShift(view, game, l, up ? x0 : y0, up ? y0 : x0, !up, t), off = rail === null ? view.offsets[key] || 0 : rail;
           const d = t * path.cum[path.cum.length - 1]; let i = 1; while (i < path.cum.length - 1 && path.cum[i] < d) i++;
           const A = path.p[i - 1], B = path.p[i], k = (d - path.cum[i - 1]) / (path.cum[i] - path.cum[i - 1] || 1), ang = Math.atan2(B.y - A.y, B.x - A.x);
           const x = A.x + (B.x - A.x) * k - Math.sin(ang) * off, y = A.y + (B.y - A.y) * k + Math.cos(ang) * off;

@@ -29,9 +29,9 @@
   };
   // 線形 al の駅間ごとに {from, to, auto, set, kmh, curve(一番きつい曲線の制限。なければ null), cells, ds}
   RA.sectionSpeeds = function (al, zones, spec, edges) {
-    return edges.map(({ edge, along }, i) => {
+    return edges.map(({ edge, along, cap }, i) => { // cap: 走る線路だけの制限(rails.js)
       const from = al.stationS[i], to = al.stationS[i + 1], n = Math.max(2, Math.ceil((to - from) / CELL)), d = Math.max(0.5, (to - from) / n), cells = Array.from({ length: n }, (_, k) => zoneAt(zones, from + (k + 0.5) * d, spec.maxKmh)), ds = new Array(n).fill(d), low = Math.min(...cells);
-      const auto = low >= spec.maxKmh ? spec.maxKmh : suit(along ? cells : [...cells].reverse(), ds, spec), set = edge && edge.vmax ? RA.clamp(edge.vmax, 25, spec.maxKmh) : null, kmh = set || auto; // 向きによらず同じ値になるよう、駅IDの小さい側から計算する
+      const auto = low >= spec.maxKmh ? spec.maxKmh : suit(along ? cells : [...cells].reverse(), ds, spec), low1 = Math.min((edge && edge.vmax) || Infinity, cap || Infinity), set = low1 < Infinity ? RA.clamp(low1, 25, spec.maxKmh) : null, kmh = set || auto; // 向きによらず同じ値になるよう、駅IDの小さい側から計算する
       return { from, to, auto, set, kmh, curve: low < spec.maxKmh ? low : null, ds };
     });
   };
@@ -45,8 +45,8 @@
   // 路線の区間の速度と所要時間(分)。at[i] = 始発駅を出てから i 番目の駅に着く(通過する)までの、停車時間を除いた時間
   const memo = new WeakMap();
   RA.lineSpeeds = function (game, line, stops = line.stops) {
-    const spec = RA.specOf(line), E = stops.slice(1).map((id, i) => ({ edge: game.edges[RA.edgeKey(stops[i], id, line.mode)], along: stops[i] < id })), pass = new Set(line.pass || []);
-    const key = [line.mode, line.cars, spec.startAccel, spec.serviceBrake, spec.maxKmh, stops.map((id) => { const s = game.station(id); return s.lon + ',' + s.lat + (pass.has(id) ? 'p' : ''); }).join(';'), E.map(({ edge: e, along }) => (e ? [e.vmax || '', along ? 1 : 0, (e.via || []).join(), (e.rad || []).join()].join('/') : '')).join(';')].join('|');
+    const spec = RA.specOf(line), E = stops.slice(1).map((id, i) => ({ edge: game.edges[RA.edgeKey(stops[i], id, line.mode)], along: stops[i] < id, cap: RA.railVmax ? RA.railVmax(game, line, stops[i], id) : undefined })), pass = new Set(line.pass || []);
+    const key = [line.mode, line.cars, spec.startAccel, spec.serviceBrake, spec.maxKmh, stops.map((id) => { const s = game.station(id); return s.lon + ',' + s.lat + (pass.has(id) ? 'p' : ''); }).join(';'), E.map(({ edge: e, along, cap }) => (e ? [e.vmax || '', cap || '', along ? 1 : 0, (e.via || []).join(), (e.rad || []).join()].join('/') : '')).join(';')].join('|');
     let all = memo.get(game); if (!all) memo.set(game, all = new Map()); if (all.has(key)) return all.get(key); if (all.size > 400) all.clear();
     const len = line.cars * spec.carLength, al = RA.alignment(game, stops, line.mode, len / 2 + 10), zones = RA.curveZones(al.curves, spec), sections = RA.sectionSpeeds(al, zones, spec, E), at = [0];
     // 終着駅の手前は、信号(減速・注意)でも速度が落ちる。信号の間隔は route.js の _signals と同じ

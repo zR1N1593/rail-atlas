@@ -1,0 +1,31 @@
+// 選んだ線路1本ずつの詳細: 断面の図、向き、制限、走る路線、足す・消す
+(function (RA) {
+  const esc = RA.esc, option = (list, cur) => list.map(([v, n]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${n}</option>`).join(''), ARROW = { 0: '', 1: '↑', 2: '↓', 3: '↕' };
+  const speeds = (mode) => { const out = []; for (let v = RA.vehicles[mode].maxKmh; v >= 25; v -= v > 160 ? 20 : v > 60 ? 10 : 5) out.push([v, v + ' km/h']); return out; };
+  const near = (g, id, not) => { if (!RA.isNode(g, id)) return g.station(id).name; const seen = new Set([id, not]), q = [id]; while (q.length) { const x = q.shift(); for (const k of RA.edgesAt(g, x)) { const p = RA.parseEdge(k), y = p.a === x ? p.b : p.a; if (seen.has(y)) continue; if (!RA.isNode(g, y)) return g.station(y).name; seen.add(y); q.push(y); } } return '先'; }; // 分岐点なら、その先の駅の名前
+  const lines = (U) => U.map((u) => RA.badge(u.line)).join('');
+  RA.railPanel = function (g, s) {
+    const R = s.rails || {}, parts = Object.keys(R); if (s.keys.length !== 1) { if (!parts.length) return ''; const n = parts.reduce((a, k) => a + R[k].length, 0), modes = [...new Set(parts.map((k) => RA.parseEdge(k).mode))], O = RA.orientKeys(parts), list = O && [...O.keys()], end = (k, last) => { const p = RA.parseEdge(k); return last === !!O.get(k) ? p.b : p.a; }, e0 = parts.map((k) => R[k].map((i) => RA.rail(g.edges[k], i))).flat(), v = e0.every((r) => (r.vmax || 0) === (e0[0].vmax || 0)) ? e0[0].vmax || 0 : '';
+      return `<h3>選んだ線路 ${n}本(1本ずつ)</h3><div class="grid2">${O ? `<label>向き<select data-e="run-dir"><option value="" selected>選んで変える</option><option value="go">→ ${esc(near(g, end(list[list.length - 1], true)))}方面だけ</option><option value="back">→ ${esc(near(g, end(list[0], false)))}方面だけ</option><option value="3">両方向</option><option value="0">おまかせ</option></select></label>` : ''}${modes.length === 1 ? `<label>この線路の制限<select data-e="rail-vmax">${v === '' ? '<option value="" selected>混在</option>' : ''}${option([[0, 'なし'], ...speeds(modes[0])], v)}</select></label>` : ''}</div>`; }
+    const key = s.keys[0], e = g.edges[key], k = RA.parseEdge(key), n = RA.railCount(e), use = RA.railUse(g), U = (i) => use.get(key + '#' + i) || [], A = near(g, k.a, k.b), B = near(g, k.b, k.a), pick = R[key] || [], dirOf = (i) => RA.rail(e, i).dir || U(i).reduce((d, u) => d | u.dirs, 0), i = pick.length === 1 ? pick[0] : null, plus = (at, name) => `<button data-e="rail-add" data-at="${at}" title="${name}に線路を1本足す" aria-label="${name}に線路を1本足す">＋</button>`;
+    let html = `<h3>線路 1本ずつ</h3><div class="xs"><div class="xs-end">↑ ${esc(B)}方面</div><div class="xs-row">${plus(0, '左端')}${Array.from({ length: n }, (_, j) => `<button data-e="rail-pick" data-r="${j}" class="xs-rail ${pick.includes(j) ? 'on' : ''}" aria-label="左から${j + 1}番目の線路" aria-pressed="${pick.includes(j)}"><b>${j + 1}</b><i class="${RA.rail(e, j).dir ? 'set' : ''}">${ARROW[dirOf(j)] || '–'}</i><span>${lines(U(j)) || ''}</span>${RA.rail(e, j).vmax ? `<small>${RA.rail(e, j).vmax}</small>` : ''}</button>`).join('')}${plus(n, '右端')}</div><div class="xs-end">↓ ${esc(A)}方面</div></div>`;
+    if (i === null) return html + `<p class="sub">線路を押すと、1本ずつ変えられます。</p>`; const r = RA.rail(e, i), on = U(i);
+    html += `<div class="xs-one"><h3>${i + 1}番目の線路</h3><div class="grid2"><label>向き<select data-e="rail-dir">${option([[0, 'おまかせ'], [1, '→ ' + esc(B) + 'だけ'], [2, '→ ' + esc(A) + 'だけ'], [3, '両方向']], r.dir || 0)}</select></label><label>この線路の制限<select data-e="rail-vmax">${option([[0, 'なし'], ...speeds(k.mode)], r.vmax || 0)}</select></label></div>
+      ${on.length ? `<table>${on.map((u) => [[1, k.a, k.b, B], [2, k.b, k.a, A]].filter(([d]) => u.dirs & d).map(([, x, y, name]) => `<tr><td>${RA.badge(u.line)}${esc(name)}方面</td><td class="num"><select data-e="rail-to" data-l="${u.line.id}" data-x="${x}" data-y="${y}" aria-label="${esc(u.line.name)}の走る線路">${option(Array.from({ length: n }, (_, j) => [j, j + 1 + '番目']), i)}</select></td></tr>`).join('')).join('')}</table>` : '<p class="sub">この線路を走る路線はありません。</p>'}
+      <div class="row"><button data-e="rail-run">分岐点まで選ぶ</button><button class="danger" data-e="rail-drop">この1本を消す</button></div></div>`;
+    return html;
+  };
+  const base = RA.tracksPanel, input = RA.tracksInput;
+  RA.tracksPanel = function (g, s) { const html = base(g, s); return s.keys.length ? html.replace('</table>', '</table>' + RA.railPanel(g, s)).replace('<h3>まとめて変える</h3>', '<h3>区間全体を変える</h3>') : html; };
+  RA.dropSelection = function (app) { const s = app.selection, some = s.rails && Object.keys(s.rails).length; if (app.do(some ? 'dropRails' : 'dropTracks', { keys: s.keys, stations: s.stations, rails: s.rails || {} })) app.select(null); };
+  RA.tracksInput = function (app, t, change) {
+    const s = app.selection, g = app.game, d = t.dataset, k = d.e, key = s.keys[0], R = s.rails && Object.keys(s.rails).length ? s.rails : null;
+    if (k === 'rail-pick') { const i = +d.r, cur = (R && R[key]) || []; RA.pickTracks(app, [key], s.stations, cur.length === 1 && cur[0] === i ? {} : { [key]: [i] }); return true; }
+    if (k === 'rail-add') { if (app.do('addRail', { key, at: +d.at })) RA.pickTracks(app, [key], [], { [key]: [g.lastRail] }); return true; }
+    if (k === 'rail-drop') { if (app.do('dropRails', { rails: R })) RA.pickTracks(app, g.edges[key] ? [key] : []); return true; }
+    if (k === 'rail-run') { const run = RA.railRun(g, key, R[key][0]); RA.pickTracks(app, Object.keys(run), [], run, true); return true; }
+    if (change && k === 'rail-dir') { app.do('setRails', { rails: R, dir: +t.value }); return true; } if (change && k === 'rail-vmax') { if (t.value !== '') app.do('setRails', { rails: R, vmax: +t.value }); return true; } if (change && k === 'rail-to') { app.do('lineRail', { id: +d.l, from: +d.x, to: +d.y, rail: +t.value }); return true; }
+    if (change && k === 'run-dir') { if (t.value) { const O = RA.orientKeys(Object.keys(R)), v = t.value; app.do('setRails', { rails: R, dir: v === 'go' || v === 'back' ? Object.fromEntries([...O].map(([x, fwd]) => [x, fwd === (v === 'go') ? 1 : 2])) : +v }); } return true; }
+    if (k === 'drop') { RA.dropSelection(app); return true; } return input(app, t, change);
+  };
+})(window.RA = window.RA || {});

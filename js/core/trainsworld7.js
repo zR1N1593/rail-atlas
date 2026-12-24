@@ -12,12 +12,12 @@
     for (let i = r.count(); i > 0; i--) { k += r.u(); const side = r.u(), edge = r.u() - 1, track = r.u(), at = r.u() / 1000, len = r.u(), s = order[k]; if (!s) throw new Error('ホームの駅が見つかりません'); if (!s.platforms) { s.edge = edge; s.at = at; s.length = len; s.platforms = []; } s.platforms.push({ side, edge, track, at, len }); }
     r.u(); let a = 0;
     for (let i = r.count(); i > 0; i--) {
-      a += r.s(); const b = a + r.s(), flags = r.u(), tracks = r.count(64), pts = [];
+      a += r.s(); const b = a + r.s(), flags = r.u(), tracks = r.count(64), pts = [], dirs = [];
       if (!nodes[a] || !nodes[b]) throw new Error('線路のつながりを読めません');
-      for (let t = 0; t < tracks; t++) { const o = r.u(), g = r.u(); if (g & 256) r.u(); if (g & 512) r.u(); if (o & 16) { r.s(); r.s(); } }
+      for (let t = 0; t < tracks; t++) { const o = r.u(), g = r.u(); dirs.push(o & 3); /* 1=a→b、2=b→a、3=両方向 */ if (g & 256) r.u(); if (g & 512) r.u(); if (o & 16) { r.s(); r.s(); } }
       let px = nodes[a].x, py = nodes[a].y;
       for (let m = r.count(); m > 0; m--) { px += r.s(); py += r.s(); const radius = r.u() / 1000; pts.push({ ...lonLat(px, py), x: px, y: py, radius, level: r.s() / 5 }); }
-      edges.push({ a, b, tracks, tram: !!(flags & 512) && !(flags & 1024), link: tracks === 1 && !pts.length, flags, pts });
+      edges.push({ a, b, tracks, dirs, tram: !!(flags & 512) && !(flags & 1024), link: tracks === 1 && !pts.length, flags, pts });
     }
     for (let i = r.count(); i > 0; i--) { r.u(); for (let m = r.count(1000); m > 0; m--) { r.u(); r.u(); } } // 軌道どうしのつなぎ目(使わない)
     const list = () => { const o = []; let v = 0; for (let m = r.count(); m > 0; m--) o.push(v += r.s()); return o; }, 

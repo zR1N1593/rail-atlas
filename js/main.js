@@ -59,7 +59,7 @@
       const g = this.game;
       g.result = RA.assign(g, this.demand);
       const s = this.selection;
-      if (s && s.type === 'tracks') { s.keys = s.keys.filter((k) => g.edges[k]); s.stations = s.stations.filter((x) => g.station(x)); if (!s.keys.length && !s.stations.length) this.selection = null; }
+      if (s && s.type === 'tracks') { s.keys = s.keys.filter((k) => g.edges[k]); s.stations = s.stations.filter((x) => g.station(x)); if (s.rails) for (const k in s.rails) { const n = g.edges[k] ? RA.railCount(g.edges[k]) : 0; s.rails[k] = s.rails[k].filter((i) => i < n); if (!s.rails[k].length) delete s.rails[k]; } if (!s.keys.length && !s.stations.length) this.selection = null; }
       else if (s && !(s.type === 'line' ? g.line(s.id) : s.type === 'hall' ? g.halls.some((h) => h.id === s.id) : s.type === 'group' ? g.groups.some((q) => q.id === s.id) : g.station(s.id))) this.selection = null; if (this.tools && ['stops', 'via'].includes(this.tools.tool) && !g.line(this.tools.lineId)) this.tools.set('select');
       this.refresh();
     }
@@ -121,7 +121,7 @@
       else if (k === '/') { e.preventDefault(); this._find(); } else if (k === '?' || k === 'f1') { e.preventDefault(); RA.keysDialog(); } else if (k === 'm') RA.openNetmap(this); else if (k === 'h' || k === 'f2') RA.hideUi(!document.getElementById('game').classList.contains('bare'));
       else if (k === 'backspace' && this.tools.back()) e.preventDefault();
       else if ((k === 'pageup' || k === 'pagedown') && this.tools.tool === 'track') { e.preventDefault(); this.tools.track.level = RA.clamp(this.tools.track.level + (k === 'pageup' ? 1 : -1), -3, 3); this.hud.render(); }
-      else if ((k === 'delete' || k === 'backspace') && this.selection) { const s = this.selection; if (s.type === 'tracks') { if (this.do('dropTracks', { keys: s.keys, stations: s.stations })) this.select(null); } else if (s.type === 'hall') this.do('dropHall', { id: s.id }); else if (s.type === 'line' || s.type === 'station') { if (this.game.station(s.id) && s.type === 'station' && this.game.station(s.id).node) this.do('dropTracks', { keys: [], stations: [s.id] }); else this.do(s.type === 'line' ? 'removeLine' : 'removeStation', { id: s.id }); } }
+      else if ((k === 'delete' || k === 'backspace') && this.selection) { const s = this.selection; if (s.type === 'tracks') RA.dropSelection(this); else if (s.type === 'hall') this.do('dropHall', { id: s.id }); else if (s.type === 'line' || s.type === 'station') { if (this.game.station(s.id) && s.type === 'station' && this.game.station(s.id).node) this.do('dropTracks', { keys: [], stations: [s.id] }); else this.do(s.type === 'line' ? 'removeLine' : 'removeStation', { id: s.id }); } }
     }
     _find() { if (this.tools.tool === 'line' || this.tools.tool === 'stops') return; this.panels.tab = 'stations'; this.panels.render(true); const f = document.getElementById('find'); if (f) f.focus(); else this.toast('まだ駅がありません'); }
     _demo(cityId) {

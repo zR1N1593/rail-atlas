@@ -26,7 +26,7 @@
     hint: (t) => (t.info ? t.info : t.from ? '次の点を押す。右クリックで1つ戻す、Enter・Esc・ダブルクリックで終わり' : '線路を引き始める所を押す(駅・線路の途中・何もない所)'),
     click(t, e) {
       if (e.originalEvent.detail > 1) return; const q = snap(t, e); if (!t.from) { start(t, q); return t.app.refresh(); }
-      const a = args(t, t.from, q); if (!t.app.do('drawTrack', { ...a, fly: t.track.fly, chain: true })) return; const g = t.app.game, id = g.lastAdded, s = g.station(id); t.pieces.push(t.from);
+      const a = args(t, t.from, q); if (!t.app.do('drawTrack', { ...a, fly: t.track.fly, chain: true, oneWay: t.track.tracks === 1 && t.track.oneWay })) return; const g = t.app.game, id = g.lastAdded, s = g.station(id); t.pieces.push(t.from);
       const end = !!(q.id || q.key) || !(t.track.keep || e.originalEvent.shiftKey); start(t, end ? null : { id, lon: s.lon, lat: s.lat, ...(q.beside ? { beside: q.beside } : {}), ...(q.base ? { base: q.base } : {}) }); if (end) { t.info = ''; t.app.view.ghost(null); } t.app.refresh();
     },
     move(t, e) {
@@ -60,7 +60,14 @@
 
   // 選択。四角で囲む・押して選ぶ(Shift で足し引き)・ダブルクリックで分岐点まで
   const picked = (app) => (app.selection && app.selection.type === 'tracks' ? app.selection : { type: 'tracks', keys: [], stations: [] });
-  RA.pickTracks = (app, keys, stations = []) => app.select(keys.length || stations.length ? { type: 'tracks', keys: [...new Set(keys)], stations: [...new Set(stations)] } : null);
+  // rails = { 区間: [番号] }: その区間は、1本ずつ選んでいる。ない区間は全部の線路
+  RA.pickTracks = (app, keys, stations = [], rails = {}, all = false) => { const R = {}; for (const k of keys) if (rails[k] && app.game.edges[k] && (all || rails[k].length < RA.railCount(app.game.edges[k]))) R[k] = [...new Set(rails[k])].sort((a, b) => a - b); return app.select(keys.length || stations.length ? { type: 'tracks', keys: [...new Set(keys)], stations: [...new Set(stations)], ...(Object.keys(R).length ? { rails: R } : {}) } : null); };
+  // 押した線路を選ぶ。add なら、今の選択に足す・外す。1本ずつ見えているときは1本だけ
+  RA.pickOne = function (app, h, add) {
+    const s = add && app.selection && app.selection.type === 'tracks' ? app.selection : { keys: [], stations: [] }, n = RA.railCount(app.game.edges[h.edge]), R = { ...(s.rails || {}) }, has = s.keys.includes(h.edge); if (h.rail === undefined || n < 2) { delete R[h.edge]; return RA.pickTracks(app, has ? s.keys.filter((k) => k !== h.edge) : [...s.keys, h.edge], s.stations, R); }
+    const now = has ? R[h.edge] || Array.from({ length: n }, (_, i) => i) : [], next = now.includes(h.rail) ? now.filter((i) => i !== h.rail) : [...now, h.rail]; if (!next.length) { delete R[h.edge]; return RA.pickTracks(app, s.keys.filter((k) => k !== h.edge), s.stations, R); } R[h.edge] = next; return RA.pickTracks(app, [...s.keys, h.edge], s.stations, R);
+  };
+  RA.pickAlong = function (app, h, add) { const s = add && app.selection && app.selection.type === 'tracks' ? app.selection : { keys: [], stations: [] }; if (h.rail === undefined) return RA.pickTracks(app, [...s.keys, ...RA.trackRun(app.game, h.edge)], s.stations, s.rails || {}); const run = RA.railRun(app.game, h.edge, h.rail); return RA.pickTracks(app, [...s.keys, ...Object.keys(run)], s.stations, { ...(s.rails || {}), ...run }); }
   const toggle = (a, x) => (a.includes(x) ? a.filter((y) => y !== x) : [...a, x]);
   M.range = {
     hint: () => '囲むか押して選ぶ。Shift で足し引き、ダブルクリックで分岐点まで、Delete で消す。地図は右ドラッグで動かす',
@@ -71,16 +78,16 @@
       const keys = Object.keys(g.edges).filter((k) => { const q = RA.parseEdge(k), P = [g.station(q.a), g.station(q.b)], c = [[P[0].lon, P[0].lat], ...(g.edges[k].via || []), [P[1].lon, P[1].lat]]; if (Math.max(...c.map((z) => z[0])) < nw.lng || Math.min(...c.map((z) => z[0])) > se.lng || Math.max(...c.map((z) => z[1])) < se.lat || Math.min(...c.map((z) => z[1])) > nw.lat) return false; const L = RA.trackLine(RA.trackShape(g, k)).map((z) => m.project(z)); return L.some((p, i) => { if (inn(p)) return true; const o = L[i - 1]; if (!o) return false; let u = 0, v = 1; const dx = p.x - o.x, dy = p.y - o.y; for (const [pp, qq] of [[-dx, o.x - x0], [dx, x1 - o.x], [-dy, o.y - y0], [dy, y1 - o.y]]) { if (!pp) { if (qq < 0) return false; continue; } const r = qq / pp; if (pp < 0) u = Math.max(u, r); else v = Math.min(v, r); } return u <= v; }); });
       const st = RA.realStations(g).filter((s) => inn(m.project([s.lon, s.lat]))).map((s) => s.id), was = e.originalEvent.shiftKey ? picked(app) : { keys: [], stations: [] }; RA.pickTracks(app, [...was.keys, ...keys], [...was.stations, ...st]);
     },
-    click(t, e) { const app = t.app, h = app.view.pick(e.point), add = e.originalEvent.shiftKey, s = add ? picked(app) : { keys: [], stations: [] }; if (!h) return add ? null : app.select(null); if (e.originalEvent.detail > 1) return; if (h.type === 'station') return RA.pickTracks(app, s.keys, toggle(s.stations, h.id)); if (h.edge) RA.pickTracks(app, toggle(s.keys, h.edge), s.stations); },
-    dbl(t, e) { const h = t.app.view.pick(e.point), s = e.originalEvent.shiftKey ? picked(t.app) : { keys: [], stations: [] }; if (h && h.edge) RA.pickTracks(t.app, [...s.keys, ...RA.trackRun(t.app.game, h.edge)], s.stations); },
+    click(t, e) { const app = t.app, h = app.view.pick(e.point), add = e.originalEvent.shiftKey, s = add ? picked(app) : { keys: [], stations: [] }; if (!h) return add ? null : app.select(null); if (e.originalEvent.detail > 1) return; if (h.type === 'station') return RA.pickTracks(app, s.keys, toggle(s.stations, h.id), s.rails || {}); if (h.edge) RA.pickOne(app, h, add); },
+    dbl(t, e) { const h = t.app.view.pick(e.point); if (h && h.edge) RA.pickAlong(t.app, h, e.originalEvent.shiftKey); },
     leave(t) { if (t.box && t.box.el) t.box.el.remove(); t.box = null; },
   };
 
   M.erase = {
-    hint: (t) => t.info || '消す線路・駅を押す。路線は、切れた所で短くなる(元に戻せる)',
-    move(t, e) { const g = t.app.game, h = t.app.view.pick(e.point); if (h && h.edge) { const n = RA.linesOn(g, h.edge); t.app.view.ghost(RA.trackLine(RA.trackShape(g, h.edge)), { bad: true, width: 9 }); t.info = n.length ? `ここを通る路線: ${n.slice(0, 3).map((l) => l.name).join('、')}${n.length > 3 ? ` ほか${n.length - 3}` : ''}` : 'この線路を消す'; } else { t.app.view.ghost(null, h && h.type === 'station' ? { bad: true, ends: [g.station(h.id)] } : {}); t.info = h && h.type === 'station' ? g.station(h.id).name + 'を消す' : ''; } t.say(); },
-    click(t, e) { const h = t.app.view.pick(e.point), app = t.app; if (!h) return; if (h.type === 'hall') app.do('dropHall', { id: h.id }); else if (h.type === 'station') { if (app.game.station(h.id).node) app.do('dropTracks', { keys: [], stations: [h.id] }); else app.do('removeStation', { id: h.id }); } else if (h.edge) app.do('dropTracks', { keys: [h.edge] }); t.info = ''; app.view.ghost(null); },
-    leave(t) { t.info = ''; t.app.view.ghost(null); },
+    hint: (t) => t.info || '消す線路・駅を押す。拡大すると線路を1本ずつ消せる(Shift で区間ごと)',
+    move(t, e) { const g = t.app.game, h = t.app.view.pick(e.point); if (h && h.edge) { const one = RA.railGhost(t.app.view, g, h), n = one ? (RA.railUse(g).get(h.edge + '#' + h.rail) || []).map((u) => u.line) : RA.linesOn(g, h.edge); if (!one) t.app.view.ghost(RA.trackLine(RA.trackShape(g, h.edge)), { bad: true, width: 9 }); t.info = n.length ? `ここを通る路線: ${n.slice(0, 3).map((l) => l.name).join('、')}${n.length > 3 ? ` ほか${n.length - 3}` : ''}` : one && RA.railCount(g.edges[h.edge]) > 1 ? `左から${h.rail + 1}番目の1本だけを消す(Shift で区間ごと)` : 'この線路を消す'; } else { RA.railGhost(t.app.view, g, null); t.app.view.ghost(null, h && h.type === 'station' ? { bad: true, ends: [g.station(h.id)] } : {}); t.info = h && h.type === 'station' ? g.station(h.id).name + 'を消す' : ''; } t.say(); },
+    click(t, e) { const h = t.app.view.pick(e.point), app = t.app; if (!h) return; if (h.type === 'hall') app.do('dropHall', { id: h.id }); else if (h.type === 'station') { if (app.game.station(h.id).node) app.do('dropTracks', { keys: [], stations: [h.id] }); else app.do('removeStation', { id: h.id }); } else if (h.edge) { if (h.rail !== undefined && !e.originalEvent.shiftKey) app.do('dropRails', { rails: { [h.edge]: [h.rail] } }); else app.do('dropTracks', { keys: [h.edge] }); } t.info = ''; app.view.ghost(null); RA.railGhost(app.view, app.game, null); },
+    leave(t) { t.info = ''; t.app.view.ghost(null); RA.railGhost(t.app.view, t.app.game, null); },
   };
 
   // 選んだ路線の停車駅を地図で編集する
