@@ -77,6 +77,7 @@ dialog { border:0; background:var(--panel); border-radius:6px; padding:22px 26px
 details { margin:14px 0; border:1px solid var(--line); border-radius:4px; padding:8px 10px; } summary { cursor:pointer; } dialog.wide { width:min(640px,96vw); } .hot { cursor:pointer; } .hot:hover rect { opacity:.8; } .hot:focus-visible { outline:2px solid var(--plan); } .stops li.pass { opacity:.75; } .stops li.pass::before { background:var(--ink); width:5px; height:5px; left:-6px; } .stops li { gap:4px; }
 
 .filebtn { display:inline-block; padding:8px 14px; border-radius:4px; background:var(--accent); color:#fff; font-weight:700; cursor:pointer; } .hidden-file { position:absolute; width:1px; height:1px; opacity:0; } .hidden-file:focus-visible { outline:none; } .card:has(.hidden-file:focus-visible) .filebtn { outline:3px solid #1b6ec2; outline-offset:2px; }
+#start .get { display:flex; align-items:center; justify-content:space-between; gap:14px; margin:14px 0 0; padding:10px 12px; background:var(--soft); } #start .get p { margin:0; font-size:13px; } #start .get button { flex:none; }
 #start .part { margin:22px 0 0; padding-top:16px; border-top:1px solid #d8dee3; font-size:18px; }
 /* 運転前の読み込み */
 #d-wait { position:fixed; inset:0; display:grid; place-items:center; overflow:auto; background:#f4f1ea; color:#3c3a36; z-index:30; }

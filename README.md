@@ -2,11 +2,19 @@
 
 実在の街の地図に線路を引き、その路線を3Dで運転するブラウザ鉄道シミュレーター。`index.html` を開けば動く(地図と沿線データの取得にネット接続が必要)。
 
+- 公開版: https://zr1n1593.github.io/rail-atlas/ （`main` に push すると更新）。アプリとして端末に追加できる
 - `index.html?demo=tokyo` … 路線つきで開始(kobe=山越え / tokyo / osaka / newyork / london / paris / guangzhou)
 - `index.html?demo=tokyo&drive=0&time=night&weather=rain&cam=1` … そのまま自動運転で走行(drive=路線番号、from=出発する駅の順番(0が始発)、cam=0運転台 1外観 2沿線 3俯瞰)
 - `tests/index.html` … 路線・経営のテスト / `tests/drive.html` … 線形と運転のテスト(`?mode=base|tram|metro|rail|hsr|hills|tracks|from|beside` で分割)
 - `tests/edit.html` … 線路の編集(引く・分ける・つなぐ・高さ・停車駅・環状線・グループ・通路・駅舎)と、でたらめな操作の繰り返し
 - `tests/speed.html` … 区間の最高速度と所要時間 / `tests/guide.html` … 制限予告と停止位置(どちらも `?mode=tram|metro|rail|hsr` で分割)
+
+## アプリとしての追加（PWA）
+
+- 公開時に `build.sh` が必要なファイルを集め、版の名前とファイルの一覧（`files.js`）を作る。`sw.js` がそれを端末にまとめて保存する。公開に必要な種類のファイルやフォルダを足したら、`build.sh` にも足す
+- ネットがなくても起動できるが、背景の地図・標高・沿線の建物と写真は出ない（保存していない）
+- 新しい版は裏で保存し、開始画面の「更新する」を押すか、全部閉じて開き直すと切り替わる。画面は `js/ui/install.js`
+- 手元で試すときは、`./build.sh 出力先 版の名前` の出力先を `http://localhost` で開き、`?pwa` を付ける
 
 ## 流れ
 
