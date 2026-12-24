@@ -58,7 +58,7 @@
       this.end = route.length;
       this.segs = E.map((e, i) => { const n = RA.clamp(Math.round(e.tracks || 2), 1, 16); return { n, own: RA.ownIndex(n), gap: Math.max(GAP, +e.spacing || GAP), edge: e, along: stops[i] < stops[i + 1] }; });
       this.shapes = stops.map((id, i) => {
-        const most = Math.max(...[this.segs[i - 1], this.segs[i]].filter(Boolean).map((q) => q.n)), l = (line.layouts && line.layouts[id]) || RA.defaultLayout(most);
+        const near = [this.segs[i - 1], this.segs[i]].filter(Boolean), most = Math.max(...near.map((q) => q.n)); if (S[i].node) return RA.layoutShape('T'.repeat(most), Math.max(...near.map((q) => q.gap))); const l = (line.layouts && line.layouts[id]) || RA.defaultLayout(most);
         return RA.layoutShape(reverse ? mirror(l) : l);
       });
       // 線路別(隣どうしの2本が上り・下り)か、方向別(左半分が同じ向き)か

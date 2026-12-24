@@ -4,7 +4,7 @@
   // その駅で乗り換えられる路線。同じ駅、100m以内の駅、同じ名前で400m以内の駅を通る、別の路線(同じ線路を走る種別は除く)
   RA.transferLines = function (game, id, line) {
     const s = game.station(id); if (!s) return []; const me = game.line(line.id) || line, keys = new Set(game.edgeKeys(me.stops, me.mode)), own = new Set(RA.services(game, me).filter((l) => game.edgeKeys(l.stops, l.mode).some((k) => keys.has(k))).map((l) => l.id)); own.add(line.id);
-    const near = new Set(game.stations.filter((x) => { if (x.id === id) return true; const d = RA.dist(s, x); return d < 0.1 || (x.name === s.name && d < 0.4); }).map((x) => x.id));
+    const near = new Set(game.stations.filter((x) => { if (x.id === id) return true; const d = RA.dist(s, x); return d < 0.1 || (x.name === s.name && d < 0.4) || (d < 0.6 && RA.joined(game, id, x.id, true)); }).map((x) => x.id));
     return game.lines.filter((l) => !own.has(l.id) && l.stops.some((x) => near.has(x) && !(l.pass || []).includes(x)));
   };
   // 今の案内の中身(画面によらない)。phase: stop=停車中, next=走行中, soon=まもなく, end=終点
@@ -46,7 +46,7 @@
     _door(I) { const s = I.right; return `<div class="l-body l-door"><svg viewBox="0 0 120 64" aria-hidden="true"><rect x="40" y="4" width="40" height="56" rx="5" fill="#dfe5e8" stroke="#5a6770" stroke-width="2"/><path d="M60 14l8 11h-5v12h-6V25h-5z" fill="#5a6770"/><rect x="${s ? 82 : 32}" y="16" width="6" height="32" fill="#e8772e"/><path d="${s ? 'M94 32h16m-6-6l6 6-6 6' : 'M26 32H10m6-6l-6 6 6 6'}" stroke="#e8772e" stroke-width="4" fill="none"/></svg><p><b>${s ? '右側' : '左側'}</b>のドアが開きます<small>進行方向に向かって</small></p></div>`; }
     _foot(I) { return `<footer>${I.late >= 1 ? `この電車は、約${I.late}分遅れて運転しています` : I.phase === 'soon' ? 'お忘れ物のないよう、ご注意ください' : `${esc(this.line.name)}をご利用いただき、ありがとうございます`}</footer>`; }
     _route(I) { // 路線全体の図。長い路線は、折り返しながら何段かに分ける
-      const all = this.sim.route.all, S = this.sim.service, cur = I.here.i, n = all.length, per = n > 36 ? 13 : n > 22 ? 11 : 9, rows = []; for (let i = 0; i < n; i += per) rows.push(all.slice(i, i + per)); const moving = I.phase === 'next' || I.phase === 'soon', from = moving ? (S.stops[S.index - 1] || { i: cur }).i : cur;
+      const all = this.sim.route.all.filter((x) => !x.node), S = this.sim.service, cur = I.here.i, n = all.length, per = n > 36 ? 13 : n > 22 ? 11 : 9, rows = []; for (let i = 0; i < n; i += per) rows.push(all.slice(i, i + per)); const moving = I.phase === 'next' || I.phase === 'soon', from = moving ? (S.stops[S.index - 1] || { i: cur }).i : cur;
       return `<header style="--c:${this.line.color}"><span>${esc(this.line.name)}</span></header><div class="l-route" style="--c:${this.line.color};--k:${per}">${rows.map((r) => `<div>${r.map((x) => `<span class="${x.i < from || (x.i < cur && !moving) ? 'past' : ''} ${x.pass ? 'pass' : ''} ${x.i === cur ? (moving ? 'to' : 'at') : ''}"><s></s><em>${esc(x.name)}</em></span>`).join('')}</div>`).join('')}</div>`;
     }
     close() { this.el.remove(); }

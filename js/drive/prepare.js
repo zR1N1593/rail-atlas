@@ -17,6 +17,7 @@
     for (const l of near) { onBuild(++n, near.length + 2); route.neighbors.push(new RA.Route(game, l, { terrain, water, proj: al.proj })); await paint(); }
     route.arrange(route.neighbors);
     route.riders = (game.result && game.result.stations) || {}; // 駅ごとの乗降客数(駅舎の規模に使う)
+    { const tie = new Set(); for (const x of game.links || []) if (x.built) tie.add(x.a + '|' + x.b).add(x.b + '|' + x.a); route.tied = (a, b) => tie.has(a + '|' + b); route.halls = (game.halls || []).filter((h) => h.built); } // 自分で置いた連絡通路と駅舎
     onBuild(1, 1);
     return route;
   };

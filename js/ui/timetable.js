@@ -13,7 +13,7 @@
 
     const views = {
       board() {
-        const L = cur().lines, stops = [...new Set(base().stops.concat(...L.map((l) => l.stops)))]; if (!stops.includes(+S.station)) S.station = stops[0];
+        const L = cur().lines, stops = [...new Set(base().stops.concat(...L.map((l) => l.stops)))].filter((x) => !RA.isNode(g, x)); if (!stops.includes(+S.station)) S.station = stops[0];
         const all = RA.stationBoard(g, +S.station, L.map((l) => l.id), S.weekend), col = [1, -1].map((dir) => all.filter((x) => x.train.dir === dir)), hours = []; for (let h = 4; h < 31; h++) if (all.some((x) => Math.floor(x.min / 60) === h)) hours.push(h);
         const dest = new Map(); all.forEach((x) => { const k = x.to; dest.set(k, (dest.get(k) || 0) + 1); }); const usual = [1, -1].map((dir, i) => { const c = {}; col[i].forEach((x) => { c[x.to] = (c[x.to] || 0) + 1; }); return +Object.keys(c).sort((a, b) => c[b] - c[a])[0]; });
         const cell = (x, i) => { const l = g.line(x.train.line); return `<button class="tt-m" data-train="${dia().trains.indexOf(x.train)}" style="--c:${l.color}" title="${esc(l.name)} ${sname(x.to)}行">${L.length > 1 ? `<i>${esc(mark(l))}</i>` : ''}${String(Math.floor(x.min + 1e-6) % 60).padStart(2, '0')}${x.to !== usual[i] ? `<small>${sname(x.to).slice(0, 2)}</small>` : ''}</button>`; };
@@ -22,7 +22,7 @@
           ${legend(L)}`;
       },
       trains() {
-        const b = base(), rows = S.dir > 0 ? b.stops : [...b.stops].reverse(), list = dia().trains.filter((q) => cur().lines.some((l) => l.id === q.line) && q.dir === S.dir && q.arr[q.arr.length - 1] >= S.hour * 60 && q.dep[0] < (S.hour + 1) * 60).slice(0, 60), loop = RA.isLoop(b.stops);
+        const b = base(), rows = (S.dir > 0 ? [...b.stops] : [...b.stops].reverse()).filter((x) => !RA.isNode(g, x)), list = dia().trains.filter((q) => cur().lines.some((l) => l.id === q.line) && q.dir === S.dir && q.arr[q.arr.length - 1] >= S.hour * 60 && q.dep[0] < (S.hour + 1) * 60).slice(0, 60), loop = RA.isLoop(b.stops);
         return `<div class="row"><label>方向 <select data-s="dir"><option value="1" ${S.dir > 0 ? 'selected' : ''}>${toward(1)}</option><option value="-1" ${S.dir < 0 ? 'selected' : ''}>${toward(-1)}</option></select></label>${hourPick()}<span class="sub">レ = 通過、‖ = 別の線路か区間の外　列車を押すと詳しく見られます</span></div>
           ${list.length ? `<div class="tt-scroll"><table class="tt-grid"><thead><tr><th>列車</th>${list.map((q) => { const l = g.line(q.line); return `<th><button data-train="${dia().trains.indexOf(q)}" style="--c:${l.color}">${esc(mark(l))}${q.no}</button></th>`; }).join('')}</tr></thead><tbody>${rows.map((s, r) => `<tr><th>${sname(s)}</th>${list.map((q) => { const k = loop && r === rows.length - 1 ? q.stops.length - 1 : q.stops.indexOf(s); return `<td>${k < 0 ? '‖' : q.pass[k] ? 'レ' : k === q.stops.length - 1 ? T(q.arr[k]) + '着' : (q.wait[k] >= 2 ? `<b title="${q.wait[k]}分待ち合わせ">${T(q.dep[k])}</b>` : T(q.dep[k]))}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '<p>この時間に走る列車はありません。</p>'}`;
       },
@@ -53,7 +53,7 @@
       const L = 104, top = 22, from = S.hour * 60, to = from + S.span * 60, X = (m) => L + (m - from) / (to - from) * (w - L - 8), km = [0]; for (let i = 1; i < b.stops.length; i++) km.push(km[i - 1] + g.edgeKm(b.stops[i - 1], b.stops[i], b.mode));
       const Y = (i) => top + km[i] / km[km.length - 1] * (h - top - 10), row = new Map(b.stops.map((s, i) => [s, i])); if (RA.isLoop(b.stops)) row.set(b.stops[0], 0);
       x.font = '12px sans-serif'; x.textBaseline = 'middle'; x.fillStyle = '#17232e'; let last = -99;
-      b.stops.forEach((s, i) => { x.strokeStyle = '#d9dee2'; x.lineWidth = 1; x.beginPath(); x.moveTo(L, Y(i)); x.lineTo(w - 8, Y(i)); x.stroke(); if (Y(i) - last > 13) { x.textAlign = 'right'; x.fillText(g.station(s).name.slice(0, 8), L - 6, Y(i)); last = Y(i); } });
+      b.stops.forEach((s, i) => { if (RA.isNode(g, s)) return; x.strokeStyle = '#d9dee2'; x.lineWidth = 1; x.beginPath(); x.moveTo(L, Y(i)); x.lineTo(w - 8, Y(i)); x.stroke(); if (Y(i) - last > 13) { x.textAlign = 'right'; x.fillText(g.station(s).name.slice(0, 8), L - 6, Y(i)); last = Y(i); } });
       const step = S.span > 4 ? 60 : S.span > 1 ? 10 : 5; for (let m = from; m <= to; m += step) { const full = m % 60 === 0; x.strokeStyle = full ? '#8b959d' : '#e6eaed'; x.beginPath(); x.moveTo(X(m), top); x.lineTo(X(m), h - 10); x.stroke(); if (full || (S.span <= 2 && m % 30 === 0)) { x.textAlign = m === to ? 'right' : 'center'; x.fillText(T(m), X(m), 10); } }
       x.save(); x.beginPath(); x.rect(L, top - 2, w - L - 6, h - top - 6); x.clip(); x.lineJoin = 'round';
       const n = b.stops.length - 1; for (const q of dia().trains) {

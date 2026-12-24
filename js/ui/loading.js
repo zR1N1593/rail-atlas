@@ -9,7 +9,7 @@
       const turn = h > w * 1.2, a = turn ? h : w, b = turn ? w : h, k = Math.min((W - P * 2) / a, (H - P * 2 - 14) / b), ox = (W - a * k) / 2, oy = (H - 14 - b * k) / 2;
       const at = (p) => (turn ? [ox + (p.z - z0) * k, oy + (w - (p.x - x0)) * k] : [ox + (p.x - x0) * k, oy + (p.z - z0) * k]).map((v) => Math.round(v * 10) / 10);
       const step = Math.max(1, Math.floor(al.pts.length / 900)), pts = al.pts.filter((p, i) => i % step === 0 || i === al.pts.length - 1).map((p) => at(p).join(',')).join(' ');
-      const S = al.stationIndex.map((i) => at(al.pts[i])), r = S.length > 30 ? 2.2 : 3.4, name = (i) => RA.esc(game.station(stops[i]).name), n = S.length - 1;
+      const real = stops.map((id) => !game.station(id).node), S = al.stationIndex.filter((_, k) => real[k]).map((i) => at(al.pts[i])), r = S.length > 30 ? 2.2 : 3.4, named = stops.filter((_, k) => real[k]), name = (i) => RA.esc(game.station(named[i]).name), n = S.length - 1;
       const label = (i) => `<text x="${RA.clamp(S[i][0], 40, W - 40)}" y="${Math.min(H - 4, S[i][1] + 20)}" text-anchor="middle">${name(i)}</text>`;
       el.innerHTML = `<svg class="lp" viewBox="0 0 ${W} ${H}" role="img" aria-label="${RA.esc(line.name)}の形"><polyline class="lp-base" points="${pts}"/><polyline class="lp-done" points="${pts}" pathLength="1" style="stroke:${line.color}"/>${S.map(([x, y]) => `<circle class="lp-st" cx="${x}" cy="${y}" r="${r}"/>`).join('')}<g class="lp-train"><circle r="9" style="fill:${line.color}"/><rect x="-4" y="-5" width="8" height="8" rx="1.5"/><path d="M-3 5h6"/></g>${label(0)}${RA.isLoop(stops) ? '' : label(n)}</svg>`;
       this.done = el.querySelector('.lp-done'); this.train = el.querySelector('.lp-train'); this.total = this.done.getTotalLength(); this.p = 0; this.set(0);

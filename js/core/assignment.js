@@ -5,7 +5,7 @@
     const B = RA.behaviour;
     const lines = game.lines.filter((l) => l.builtStops.length > 1);
     const res = { riders: 0, revenue: 0, leftBehind: 0, lines: {}, stations: {}, upkeep: 0, profit: 0 };
-    const stations = game.stations.filter((s) => lines.some((l) => l.builtStops.includes(s.id)));
+    const stations = game.stations.filter((s) => !s.node && lines.some((l) => l.builtStops.includes(s.id)));
     const S = stations.length, indexOf = new Map(stations.map((s, i) => [s.id, i]));
     stations.forEach((s) => { res.stations[s.id] = 0; });
 
@@ -19,18 +19,19 @@
       for (let i = 0; i < n; i++) adj.push([]);
       l.builtStops.forEach((id, i) => {
         const st = indexOf.get(id), skip = i && i < n - 1 && (l.pass || []).includes(id); // 通過駅では乗り降りできない
-        if (!skip) add(st, base + i, Math.min(20, RA.meanHeadway(l) / 2) + B.transferMin / 2);
-        if (!skip) add(base + i, st, B.transferMin / 2);
+        const only = l.only && l.only[id]; // 乗車だけ・降車だけの駅
+        if (!skip && only !== 'off') add(st, base + i, Math.min(20, RA.meanHeadway(l) / 2) + B.transferMin / 2);
+        if (!skip && only !== 'on') add(base + i, st, B.transferMin / 2);
         if (i < n - 1) {
           const m = Math.max(0.1, tt.at[i + 1] - tt.at[i]);
           add(base + i, base + i + 1, m, { l, seg: i, dir: 0 });
-          add(base + i + 1, base + i, m, { l, seg: i, dir: 1 });
+          if (!tt.single) add(base + i + 1, base + i, m, { l, seg: i, dir: 1 });
         }
       });
       if (tt.loop) { add(base, base + n - 1, 0); add(base + n - 1, base, 0); }
     }
     // 近くにある別の駅へは、歩いて乗り換えられる
-    for (let i = 0; i < S; i++) for (let j = 0; j < i; j++) { const km = RA.dist(stations[i], stations[j]); if (km < 0.3) { const m = km * B.detour / B.walkKmh * 60 + 1; add(i, j, m); add(j, i, m); } }
+    for (let i = 0; i < S; i++) for (let j = 0; j < i; j++) { const km = RA.dist(stations[i], stations[j]); if (km > 0.6) continue; if (RA.joined(game, stations[i].id, stations[j].id, true)) { const m = Math.max(0.5, km * B.detour / B.walkKmh * 60 - 1); add(i, j, m); add(j, i, m); } else if (km < 0.3) { /* 通路や駅舎でつながる駅は、乗り換えが楽 */ const m = km * B.detour / B.walkKmh * 60 + 1; add(i, j, m); add(j, i, m); } }
     const time = [], prev = [];
     for (let s = 0; s < S; s++) {
       const d = new Array(adj.length).fill(Infinity), p = new Array(adj.length).fill(null), heap = new RA.Heap();
@@ -67,7 +68,7 @@
       const walk = walkMin(km) * B.walkWeight * B.yenPerMin;
       const share = 1 / (1 + Math.exp((train - car) / B.logitYen) + Math.exp((train - walk) / B.logitYen));
       const n = demand.trips(o.c, q.c) * share;
-      flow[bo][bq] += n; flow[bq][bo] += n; // 行きと帰り
+      flow[bo][bq] += n; if (time[bq][bo] < Infinity) flow[bq][bo] += n; // 行きと帰り
     }
 
     // --- 経路へ積む

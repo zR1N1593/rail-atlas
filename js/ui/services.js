@@ -8,7 +8,7 @@
   RA.addServiceDialog = function (app, id) {
     const g = app.game, b = g.line(id), loop = RA.isLoop(b.stops), n = b.stops.length, name = (x) => RA.esc(g.station(x).name), quad = RA.hasQuad(g, b), peak = Math.round(RA.peakHeadway(b)), C = ((c) => [c.min, c.max])(RA.carLimit(g, b)), H = RA.balance.headway;
     const free = RA.kinds.find(([k]) => k === '快速' && !RA.services(g, b).some((x) => x.kind === k || x.name.endsWith(k))) || RA.kinds.find(([k]) => !RA.services(g, b).some((x) => x.kind === k || x.name.endsWith(k))) || RA.kinds[2];
-    const stop = new Set(b.stops.filter((x) => !(b.pass || []).includes(x))), opt = (sel) => b.stops.map((x, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${name(x)}</option>`).join('');
+    const stop = new Set(b.stops.filter((x) => !(b.pass || []).includes(x))), opt = (sel) => b.stops.map((x, i) => (RA.isNode(g, x) ? '' : `<option value="${i}" ${i === sel ? 'selected' : ''}>${name(x)}</option>`)).join('');
     const d = document.createElement('dialog'); d.className = 'wide'; let from = 0, to = n - 1, named = false;
     d.innerHTML = `<form method="dialog"><h2>${RA.esc(b.name)}に種別を追加</h2><p class="sub">線路と駅は同じものを使い、停車駅とダイヤだけを変えた列車を走らせます。</p>
       <div class="row">${RA.kinds.map(([k, c]) => `<button type="button" data-kind="${k}" data-color="${c}">${k}</button>`).join('')}</div>
@@ -21,7 +21,7 @@
       <div class="row"><button type="button" class="primary" data-a="make">追加する</button><button value="no">やめる</button></div></form>`;
     const $ = (k) => d.querySelector('#sv-' + k), inner = () => b.stops.map((x, i) => [x, i]).filter(([, i]) => i > from && i < to), passing = () => inner().filter(([x]) => !stop.has(x) && x !== b.stops[from]).map(([x]) => x);
     const draw = () => {
-      $('stops').innerHTML = b.stops.map((x, i) => [x, i]).filter(([, i]) => i >= from && i <= to && !(loop && i === n - 1)).map(([x, i]) => { const end = i === from || i === to; return `<label class="${end || stop.has(x) ? 'on' : ''}"><input type="checkbox" data-stop="${x}" ${end || stop.has(x) ? 'checked' : ''} ${end ? 'disabled' : ''}>${name(x)}</label>`; }).join(''); sum();
+      $('stops').innerHTML = b.stops.map((x, i) => [x, i]).filter(([x, i]) => i >= from && i <= to && !(loop && i === n - 1) && !RA.isNode(g, x)).map(([x, i]) => { const end = i === from || i === to; return `<label class="${end || stop.has(x) ? 'on' : ''}"><input type="checkbox" data-stop="${x}" ${end || stop.has(x) ? 'checked' : ''} ${end ? 'disabled' : ''}>${name(x)}</label>`; }).join(''); sum();
     };
     const sum = () => {
       if (to <= from) { $('sum').textContent = ''; return; } const stops = b.stops.slice(from, to + 1), t = (pass) => Math.round(RA.timetable(g, { ...b, pass }, stops).oneWay), pass = passing(), all = t([]), me = t(pass);

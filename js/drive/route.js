@@ -17,8 +17,8 @@
       // all: 通る駅すべて。stations: 停車する駅(運転と採点に使う)
       const pass = new Set(line.pass || []);
       this.all = stops.map((id, i) => {
-        const c = al.stationS[i];
-        return { i, id, name: game.station(id).name, c, s: c + this.trainLength / 2, from: c - this.half, to: c + this.half, pass: i > 0 && i < stops.length - 1 && pass.has(id) };
+        const c = al.stationS[i], node = !!game.station(id).node, half = node ? 5 : this.half; // node: ホームのない分岐点
+        return { i, id, name: game.station(id).name, c, s: c + this.trainLength / 2, from: c - half, to: c + half, ...(node ? { node } : {}), pass: i > 0 && i < stops.length - 1 && pass.has(id) };
       });
       this.stations = this.all.filter((x) => !x.pass); this.stations.forEach((x, k) => { x.index = k; });
       const end = this.all[this.all.length - 1]; end.tailTrack = !!tail;
@@ -67,6 +67,7 @@
       const base = pts.map((p) => ({ x: p.x, z: p.z })), plan = this.plan, hold = this._branch(game, line, al, n);
       pts.forEach((p, i) => { const a = base[Math.max(0, i - 2)], b = base[Math.min(n - 1, i + 2)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, o = p.own = plan.own(i * STEP), [L, R] = plan.span(i * STEP), [DL, DR] = plan.drawn(i * STEP), v = o - (L + R) / 2 + (hold ? hold[i] : 0); p.x0 = p.x; p.z0 = p.z; p.x += -(b.z - a.z) / l * v; p.z += (b.x - a.x) / l * v; p.L = DL - o; p.R = DR - o; });
       for (const [a, b] of this.split) for (let i = Math.max(0, Math.ceil(a / STEP + 0.01)); i < b / STEP && i < n; i++) pts[i].split = true; // 別の路線と分かれていく途中
+      for (const x of this.all) if (x.node) for (let i = Math.max(0, Math.floor((x.c - 350) / STEP)); i <= Math.min(n - 1, (x.c + 350) / STEP); i++) pts[i].fork = true; // 分岐点の前後は、線路が重なったまま分かれていく
       this._profile(levels, water); this._turn();
     }
     _turn() { // 点の並びから、向きと勾配を出す
@@ -97,7 +98,7 @@
     apart(o, when = () => true) {
       const P = this.pts, n = P.length, near = this._beside(o), plus = new Array(n).fill(0), minus = new Array(n).fill(0); let most = 0;
       near.forEach((q, i) => {
-        if (!q || q.same || P[i].split || o.pts[q.j].split || Math.abs(q.dy) > 4.5 || !when(P[i], o.pts[q.j])) return; /* 分かれていく途中は _branch が間隔を決めている */  const need = o._outer(q.j, q.side) + this._outer(i, -q.side * q.dir) - q.x * q.side; if (need <= 0.3) return;
+        if (!q || q.same || P[i].split || o.pts[q.j].split || (P[i].fork && o.pts[q.j].fork) || Math.abs(q.dy) > 4.5 || !when(P[i], o.pts[q.j])) return; /* 分かれていく途中は _branch が間隔を決めている */  const need = o._outer(q.j, q.side) + this._outer(i, -q.side * q.dir) - q.x * q.side; if (need <= 0.3) return;
         most = Math.max(most, need); const to = q.side * q.dir > 0 ? plus : minus; for (let k = Math.max(0, i - 14); k <= Math.min(n - 1, i + 14); k++) to[k] = Math.max(to[k], need);
       });
       if (!most) return 0;
@@ -177,7 +178,7 @@
       for (let i = 0; i < n; i++) {
         const s = i * STEP;
         while (lv < levels.length - 1 && s > this.all[lv + 1].to + 30) lv++;
-        const st = this.all.some((x) => s > x.from - 40 && s < x.to + 40);
+        const st = this.all.some((x) => !x.node && s > x.from - 40 && s < x.to + 40);
         grade.push((st ? 0.5 : this.spec.maxGrade * 0.95) / 1000 * STEP);
         pts[i].want = this._levelHeight(s, H[levels[lv]]); target.push(base[i] + pts[i].want); // want = 地面からの、決めた高さ
       }

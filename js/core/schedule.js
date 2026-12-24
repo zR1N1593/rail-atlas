@@ -9,15 +9,15 @@
   RA.peakHeadway = (line) => (line.periods ? Math.min(...line.periods.headway.filter(Boolean), 90) : line.headway);
   // 利用者が感じる平均の間隔(時間帯ごとの利用の多さで重みをつける)
   RA.meanHeadway = (line) => { if (!line.periods) return line.headway; return RA.hourShare().reduce((a, w, h) => a + w * (line.periods.headway[RA.periodAt(h * 60 + 1)] || 60), 0); };
-  RA.service = (tt, headway) => { const perDir = tt.loop ? Math.max(1, Math.round(tt.oneWay / headway)) : 0, trains = tt.loop ? perDir * 2 : Math.max(1, Math.ceil(tt.oneWay * 2 / headway)); return { ...tt, perDir, trains, headway, lap: tt.loop ? tt.oneWay : trains * headway }; };
+  RA.service = (tt, headway) => { const perDir = tt.loop ? Math.max(1, Math.round(tt.oneWay / headway)) : 0, trains = tt.loop ? perDir * (tt.single ? 1 : 2) : Math.max(1, Math.ceil(tt.oneWay * 2 / headway)); return { ...tt, perDir, trains, headway, lap: tt.loop ? tt.oneWay : trains * headway }; };
   RA.timetable = function (game, line, stops) {
     // 区間の所要時間は、線形と区間の最高速度から求める(speed.js)
     const mode = RA.modes[line.mode], run = RA.lineSpeeds(game, line, stops).at, at = [0], pass = new Set(line.pass || []), dw = stops.map((s, i) => (i && i < stops.length - 1 && pass.has(s) ? 0 : mode.dwell)); // 通過駅は停車時間なし
     for (let i = 1; i < stops.length; i++) {
       at.push(at[i - 1] + dw[i - 1] + run[i] - run[i - 1]);
     }
-    const oneWay = at[at.length - 1] + mode.dwell, tt = { at, oneWay, loop: RA.isLoop(stops), dwell: mode.dwell, dw }, h = RA.peakHeadway(line);
-    if (tt.loop) { const perDir = Math.ceil(oneWay / h); return { ...tt, perDir, trains: perDir * 2, lap: perDir * h }; }
+    const oneWay = at[at.length - 1] + mode.dwell, tt = { at, oneWay, loop: RA.isLoop(stops), single: !!line.oneWay && RA.isLoop(stops), dwell: mode.dwell, dw }, h = RA.peakHeadway(line);
+    if (tt.loop) { const perDir = Math.ceil(oneWay / h); return { ...tt, perDir, trains: perDir * (tt.single ? 1 : 2), lap: perDir * h }; }
     const trains = Math.max(1, Math.ceil(oneWay * 2 / h));
     return { ...tt, perDir: 0, trains, lap: trains * h };
   };

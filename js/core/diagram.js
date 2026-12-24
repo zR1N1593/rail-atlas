@@ -5,6 +5,7 @@
   const GAP = 1.5, HOLD = 12, BUCKET = 60, NICE = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 60, 90];
   const at = (l, weekend, min) => { const p = weekend && l.weekend ? l.weekend : l.periods; return p ? p.headway[RA.periodAt(min)] || 0 : RA.inService(min) ? l.headway : 0; };
   const FIRST = 4 * 60, LAST = 28 * 60; // 1日は朝4時から翌朝4時まで
+  RA.dirsOf = (l) => (l.oneWay && RA.isLoop(l.stops) ? [1] : [1, -1]); // 片回りの環状線は一方向だけ
   // 出発時刻の列。o = 何分ずらすか
   RA.lineDepartures = function (l, weekend, o = 0) {
     const out = []; let t = FIRST; while (t < LAST && !at(l, weekend, t)) t += 1; if (t >= LAST) return out; t += o % at(l, weekend, t);
@@ -74,7 +75,7 @@
   // 1日分のダイヤ → { trains: [{ line, dir, no, stops, pass, arr, dep, wait }], dropped, yields: 待避した列車の数, slow: 路線ごとの、前につかえて遅れた平均の分 }
   RA.makeDiagram = function (g, weekend = false) {
     const tracks = new Tracks(), list = [], done = []; let dropped = 0;
-    speedOrder(running(g).flatMap((l) => [1, -1].map((d) => shape(g, l, d)))).forEach((s, rank) => { for (const t of RA.lineDepartures(s.line, weekend, (s.line.offset || [0, 0])[s.dir > 0 ? 0 : 1])) list.push({ s, t, rank }); });
+    speedOrder(running(g).flatMap((l) => RA.dirsOf(l).map((d) => shape(g, l, d)))).forEach((s, rank) => { for (const t of RA.lineDepartures(s.line, weekend, (s.line.offset || [0, 0])[s.dir > 0 ? 0 : 1])) list.push({ s, t, rank }); });
     list.sort((a, b) => a.t - b.t || a.rank - b.rank);
     for (const { s, t } of list) { const T = place(tracks, s, t, Math.max(4, at(s.line, weekend, t))); if (T) done.push(T); else dropped++; }
     const no = new Map(), slow = {}, trains = done.sort((a, b) => a.dep[0] - b.dep[0]).map((T) => { const s = T.s, k = s.line.id + '|' + s.dir, c = (no.get(k) || 0) + 1, q = (slow[s.line.id] = slow[s.line.id] || { n: 0, min: 0, at: {} }); no.set(k, c); const stuck = T.wait.reduce((a, w, i) => { if (w && !s.hold[i]) q.at[s.stops[i]] = (q.at[s.stops[i]] || 0) + w; return a + (s.hold[i] ? 0 : w); }, 0); q.n++; q.min += stuck; return { line: s.line.id, dir: s.dir, no: c * 2 - (s.dir > 0 ? 1 : 0), stops: s.stops, pass: s.pass, hold: s.hold, arr: T.arr, dep: T.dep, wait: T.wait }; });
@@ -119,7 +120,7 @@
         plan.set(l, weight.map((w, i) => { if (i === 4 && !old[4]) return 0; const need = RA.peakHeadway(l) * target / Math.max(0.01, r.maxCrowd * w); return [...NICE].reverse().find((h) => h <= Math.min(need, widest[i])) || H.min; }));
       }
       // 同じ線路を通る列車の合計が多すぎるときは、間隔を広げる(1時間に最大24本)
-      const users = new Map(); for (const l of running(g)) for (const d of [1, -1]) for (const t of shape(g, l, d).track) { if (!users.has(t.id)) users.set(t.id, new Set()); users.get(t.id).add(l); }
+      const users = new Map(); for (const l of running(g)) for (const d of RA.dirsOf(l)) for (const t of shape(g, l, d).track) { if (!users.has(t.id)) users.set(t.id, new Set()); users.get(t.id).add(l); }
       for (let i = 0; i < 5; i++) for (let turn = 0; turn < 12; turn++) {
         let over = null; for (const set of users.values()) { let sum = 0; for (const l of set) { const h = plan.has(l) ? plan.get(l)[i] : l.periods ? l.periods.headway[i] : l.headway; if (h) sum += 60 / h; } if (sum > 24.01 && [...set].some((l) => plan.has(l))) { over = set; break; } }
         if (!over) break; const l = [...over].filter((x) => plan.has(x) && plan.get(x)[i]).sort((a, b) => plan.get(a)[i] - plan.get(b)[i])[0]; if (!l) break; const next = NICE.find((h) => h > plan.get(l)[i]); if (!next) break; plan.get(l)[i] = next; if (turn === 0 && i === 0) note.push(`${l.name}: 線路が混みあうので、朝の本数を抑えました`);
@@ -128,7 +129,7 @@
     }
     // 出発時刻のずらし方。速い種別から順に、朝の2時間で一番ゆとりのある値を選ぶ
     const from = 7 * 60, to = 9.5 * 60, tracks = new Tracks(), mine = new Set(lines.map((l) => l.id)), put = (s, o) => { for (const t of RA.lineDepartures(s.line, false, o)) if (t > from - 120 && t < to) { place(tracks, s, t, 10); } };
-    const all = speedOrder(running(g).flatMap((l) => [1, -1].map((d) => shape(g, l, d)))), count = new Map(); for (const s of all) for (const t of s.track) count.set(t.id, (count.get(t.id) || new Set()).add(s.line.id));
+    const all = speedOrder(running(g).flatMap((l) => RA.dirsOf(l).map((d) => shape(g, l, d)))), count = new Map(); for (const s of all) for (const t of s.track) count.set(t.id, (count.get(t.id) || new Set()).add(s.line.id));
     for (const s of all) if (!mine.has(s.line.id)) put(s, (s.line.offset || [0, 0])[s.dir > 0 ? 0 : 1]);
     for (const s of all) {
       if (!mine.has(s.line.id)) continue; const l = s.line, i = s.dir > 0 ? 0 : 1, h = at(l, false, from + 1) || RA.peakHeadway(l), shared = s.track.map((t, k) => k).filter((k) => count.get(s.track[k].id).size > 1); let best = 0, bc = Infinity;

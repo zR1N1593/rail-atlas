@@ -33,7 +33,7 @@
       });
       M.above = glow(lit); M.below = glow(0.5);
       this.signals = route.signals.map((s) => this._signal(s));
-      this.stationObjs = route.all.map((st) => this._stationExtras(st));
+      this.stationObjs = route.all.filter((st) => !st.node).map((st) => this._stationExtras(st));
       this._signs(); this._portals();
     }
     _home(s) { return this.route.kindAt(s) === 'tunnel' ? this.under : this.open; }
@@ -173,8 +173,8 @@
       const all = r.all, F = this._faces(st), mine = Math.max(0, F.findIndex((f) => Math.abs(f.t) < 0.1)), sign = () => RA.board(3.6, 1.2, (x, w, h) => {
         x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.fillStyle = r.color; x.fillRect(0, h * 0.66, w, h * 0.12); x.fillStyle = '#17232e'; x.textAlign = 'center';
         x.font = 'bold 74px "BIZ UDPGothic",sans-serif'; x.fillText(st.name, w / 2, h * 0.5, w * 0.9); x.font = '24px "BIZ UDPGothic",sans-serif';
-        if (all[st.i - 1]) { x.textAlign = 'left'; x.fillText('← ' + all[st.i - 1].name, 14, h * 0.94, w * 0.45); }
-        if (all[st.i + 1]) { x.textAlign = 'right'; x.fillText(all[st.i + 1].name + ' →', w - 14, h * 0.94, w * 0.45); }
+        const near = (k) => { let i = st.i + k; while (all[i] && all[i].node) i += k; return all[i]; }, L = near(-1), N = near(1); if (L) { x.textAlign = 'left'; x.fillText('← ' + L.name, 14, h * 0.94, w * 0.45); }
+        if (N) { x.textAlign = 'right'; x.fillText(N.name + ' →', w - 14, h * 0.94, w * 0.45); }
       });
       for (let s = st.from + 25; s < st.to; s += 50) for (const f of F) {
         const side = f.dir, p = r.at(s, f.q(f.wall ? 6 : 5.55)), b = sign(); b.position.set(p.x, p.y + 2.6, p.z); b.rotation.y = -p.h + (side < 0 ? Math.PI / 2 : -Math.PI / 2); g.add(b);

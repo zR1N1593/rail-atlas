@@ -20,7 +20,7 @@
       game.edgeVia(stops[i - 1], stops[i], mode).forEach((v, k) => nodes.push({ p: proj.toXZ(v[0], v[1]), r: rads[i - 1] ? rads[i - 1][k] : undefined }));
       nodes.push({ p: at(stops[i]), stop: true, on: !!rads[i - 1] && (i === stops.length - 1 || !!rads[i]) }); // on: 線路のほうが駅を通っているので、駅で形を変えない
     }
-    nodes[0].on = !!rads[0];
+    nodes[0].on = !!rads[0]; let sn = 0; for (const nd of nodes) if (nd.stop) { const s = game.station(stops[sn++]); if (s.free) nd.on = false; nd.half = s.node ? 5 : halfPlatform; if (s.dir !== undefined) { const w = s.dir * Math.PI / 180; nd.dir = { x: Math.sin(w), z: -Math.cos(w) }; } } // free: 手で動かした駅。dir: 駅の向き(度。北から時計回り)
     for (const end of [0, 1]) { const at = () => (end ? nodes.length - 1 : 0), k = () => (end ? nodes.length - 2 : 1); while (nodes[at()].on && nodes[k()] && !nodes[k()].stop && len(sub(nodes[k()].p, nodes[at()].p)) < 30) nodes.splice(k(), 1); } // 始発・終着駅のすぐそばの折れ点は使わない
     let lastTan = 0; const n = nodes.length, loop = RA.isLoop(stops);
     // 駅を「前後の2点」に置き換えて、駅の中心を直線で通す。room = 曲線に使ってよい長さ
@@ -36,7 +36,7 @@
       const prev = i > 0 ? nodes[i - 1].p : loop ? nodes[n - 2].p : null, next = i < n - 1 ? nodes[i + 1].p : loop ? nodes[1].p : null;
       const din = prev && unit(sub(nd.p, prev)), dout = next && unit(sub(next, nd.p));
       let t = din && dout ? { x: din.x + dout.x, z: din.z + dout.z } : din || dout;
-      t = len(t) < 0.2 ? dout : unit(t);
+      t = len(t) < 0.2 ? dout : unit(t); if (nd.dir) { const c = nd.dir.x * t.x + nd.dir.z * t.z; if (Math.abs(c) > 0.5) t = c > 0 ? nd.dir : { x: -nd.dir.x, z: -nd.dir.z }; } const halfPlatform = nd.half;
       const reach = (q) => Math.min(halfPlatform + 200, 0.3 * len(sub(q, nd.p)));
       const back = i > 0 ? reach(prev) : extend, fwd = i < n - 1 ? reach(next) : extendEnd;
       const room = (h) => Math.max(h - halfPlatform, h * 0.2);
