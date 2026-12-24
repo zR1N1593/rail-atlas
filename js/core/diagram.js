@@ -15,7 +15,7 @@
   RA.trackOf = function (g, l, a, b, back) {
     const k = RA.edgeKey(a, b, l.mode), n = (g.edges[k] && g.edges[k].tracks) || 2, own = RA.ownIndex(n); if (n < 2) return { id: k + '#1', single: true };
     const v = l.run && l.run[a + '>' + b]; let i = own; if (v !== undefined) i = v; else if (!l.run) { if (l.pair) { const x = RA.clamp(own + (l.lane || 0), 0, n - 2); i = back ? n - 2 - x : x; } else i = RA.clamp(own + (l.lane || 0), 0, own); }
-    i = RA.clamp(i, 0, n - 1); return { id: k + '#' + (a < b ? i : n - 1 - i), single: false };
+    i = RA.clamp(i, 0, n - 1); const other = l.run && l.run[b + '>' + a]; return { id: k + '#' + (a < b ? i : n - 1 - i), single: other !== undefined && other === n - 1 - i }; // 行きと帰りが同じ1本なら、単線と同じに扱う
   };
   // 走り方のひな形: 停車順、区間の所要時間、停車時間、待避できる駅
   function shape(g, l, dir) {
@@ -144,8 +144,17 @@
 })(window.RA = window.RA || {});
 // 運転との連携: 時刻表の列車を、実際に走れる所要時間と合わせて、運転用の時刻(秒)にする
 (function (RA) {
-  RA.nextTrain = function (g, line, reverse, min, k = 0) { // k: 出発する駅(進む順の番号)
-    const stops = (reverse ? [...line.stops].reverse() : line.stops).join(); return RA.diagram(g, RA.isWeekend(g.time)).trains.find((q) => q.line === line.id && q.dir === (reverse ? -1 : 1) && q.dep[k] >= min && q.stops.join() === stops) || null;
+  // 運転で使うダイヤ。3Dの線路は設計中の変更もふくむので、着工前の路線は、変更後の停車駅で作り直す
+  RA.driveDiagram = function (g, weekend = RA.isWeekend(g.time)) {
+    const now = RA.diagram(g, weekend); if (g.lines.every((l) => l.builtStops.length < 2 || l.stops.join() === l.builtStops.join())) return now;
+    const w = weekend && g.lines.some((l) => l.weekend) ? 'd1' : 'd0'; return g._dia[w] || (g._dia[w] = RA.makeDiagram(Object.assign(Object.create(Object.getPrototypeOf(g)), g, { lines: g.lines.map((l) => ({ ...l, builtStops: l.stops })) }), w === 'd1'));
+  };
+  // その路線・向きの列車。k 番目の駅(進む順)を出る順に並べる
+  RA.lineTrains = function (g, line, reverse, k = 0, dia = RA.driveDiagram(g)) {
+    const stops = (reverse ? [...line.stops].reverse() : line.stops).join(); return dia.trains.filter((q) => q.line === line.id && q.dir === (reverse ? -1 : 1) && q.stops.join() === stops).sort((a, b) => a.dep[k] - b.dep[k]);
+  };
+  RA.nextTrain = function (g, line, reverse, min, k = 0) { // min 分より後に出る最初の列車。もうなければ、その日の最後の列車
+    const L = RA.lineTrains(g, line, reverse, k); return L.find((q) => q.dep[k] >= min) || L[L.length - 1] || null;
   };
   RA.trainTimetable = function (route, train, base, from = 0) { // base: RA.makeTimetable の結果(走れる最短に近い時刻)
     const out = []; let prev = null;

@@ -13,7 +13,8 @@
         <div id="q-load"></div><canvas id="q-profile" hidden></canvas><div id="q-legend" class="sub">地形を読み込んでいます…</div>
         <h3>方向</h3>${opt('dir', RA.isLoop(line.stops) ? [['0', '次は ' + name(line.stops[1]) + ' の向き'], ['1', '次は ' + name(line.stops[line.stops.length - 2]) + ' の向き']] : [['0', a + ' → ' + b], ['1', b + ' → ' + a]])}
         <h3><label for="q-from">出発する駅</label></h3><select id="q-from" name="from"></select>${RA.isLoop(line.stops) ? `<p class="sub">環状線の終点は ${a} です。途中の駅から出ると ${a} まで、${a} から出ると1周します。</p>` : ''}
-        <h3>時間帯</h3>${opt('time', [['day', '昼'], ['dusk', '夕方'], ['night', '夜']])}<h3>天気</h3>${opt('weather', [['clear', '晴れ'], ['rain', '雨']])}
+        <h3><label for="q-train">時刻表の列車</label></h3><select id="q-train" name="train"></select><p class="sub" id="q-note"></p>
+        <h3>空の明るさ</h3>${opt('time', [['day', '昼'], ['dusk', '夕方'], ['night', '夜']])}<h3>天気</h3>${opt('weather', [['clear', '晴れ'], ['rain', '雨']])}
         <h3>描画距離</h3>${opt('range', RA.ranges.map((x, i) => [String(i), x.name]))}<p class="sub">遠くするほど、読み込みが増えて動きが重くなります。</p><h3>先行列車</h3>${opt('leader', [['', 'なし'], ['1', 'あり(信号に注意)']])}<h3>運転</h3>${opt('auto', [['', '自分で運転'], ['1', '自動運転を眺める']])}
         <div class="row" style="margin-top:16px"><button class="primary" value="go">乗務開始</button><button value="no">やめる</button></div></form>`;
       const from = d.querySelector('#q-from'), fill = () => { // 方向を変えても、選んだ駅はできるだけ残す
@@ -21,12 +22,19 @@
         from.innerHTML = list.map((x, i) => `<option value="${i}" data-id="${x.id}">${name(x.id)}${i ? '' : '(始発)'}</option>`).join('');
         from.selectedIndex = Math.max(0, list.findIndex((x) => String(x.id) === keep));
       };
-      fill(); d.querySelectorAll('[name=dir]').forEach((x) => x.addEventListener('change', fill));
+      // 時刻表の列車を選ぶ。はじめは、ゲームの今の時刻の次に出る列車
+      const pick = d.querySelector('#q-train'), weekend = RA.isWeekend(g.time), dia = RA.driveDiagram(g, weekend), skyOf = (q, k) => { const h = q.dep[k] / 60 % 24; return h >= 6 && h < 16.5 ? 'day' : h >= 16.5 && h < 18.5 ? 'dusk' : 'night'; }; let trains = [], stopAt = 0, aim = (g.time % 1440) + (g.time % 1440 < 240 ? 1440 : 0);
+      const sky = () => { const q = trains[+pick.value]; if (q) d.querySelector(`[name=time][value=${skyOf(q, stopAt)}]`).checked = true; }, list = () => {
+        const rev = new FormData(d.querySelector('form')).get('dir') === '1', dep = RA.departures(line, rev)[from.selectedIndex]; stopAt = dep ? dep.i : 0; trains = RA.lineTrains(g, line, rev, stopAt, dia);
+        pick.innerHTML = trains.map((q, i) => `<option value="${i}">${RA.clockText(q.dep[stopAt])} 発</option>`).join('') || '<option value="">この日は列車がありません</option>'; pick.disabled = !trains.length; const n = trains.findIndex((q) => q.dep[stopAt] >= aim); if (trains.length) pick.selectedIndex = n < 0 ? trains.length - 1 : n; sky();
+        d.querySelector('#q-note').textContent = trains.length ? `${weekend ? '休日' : '平日'}ダイヤ・${trains.length}本${line.builtStops.length > 1 && line.stops.join() !== line.builtStops.join() ? '。着工前の変更をふくめた時刻です' : ''}` : '時刻は、走れる速さから自動で決めます';
+      };
+      fill(); list(); d.querySelectorAll('[name=dir]').forEach((x) => x.addEventListener('change', () => { fill(); list(); })); from.addEventListener('change', list); pick.addEventListener('change', () => { aim = trains[+pick.value].dep[stopAt]; sky(); });
       d.querySelector(`[name=range][value="${RA.ranges.indexOf(RA.range)}"]`).checked = true;
       document.body.append(d); d.showModal();
       const legend = d.querySelector("#q-legend"), map = new RA.LineProgress(d.querySelector("#q-load"), g, line, false);
       RA.prepareRoute(g, line, false, (a, b) => { map.set(a / b); legend.textContent = "地形を読み込んでいます… " + Math.round(a / b * 100) + "%(" + a + "/" + b + ")"; }).then((r) => { if (!d.open) return; d.querySelector("#q-load").remove(); d.querySelector("#q-profile").hidden = false; RA.drawProfile(d.querySelector("#q-profile"), r); legend.innerHTML = RA.profileLegend(r); }).catch((e) => { console.error(e); legend.textContent = "地形を読み込めませんでした"; });
-      d.addEventListener('close', () => { if (d.returnValue === 'go') { const f = Object.fromEntries(new FormData(d.querySelector('form'))); RA.setRange(+f.range); this.start(line, { reverse: f.dir === '1', from: +f.from, time: f.time, weather: f.weather, leader: !!f.leader, auto: !!f.auto }); } d.remove(); });
+      d.addEventListener('close', () => { if (d.returnValue === 'go') { const f = Object.fromEntries(new FormData(d.querySelector('form'))); RA.setRange(+f.range); this.start(line, { reverse: f.dir === '1', from: +f.from, time: f.time, weather: f.weather, leader: !!f.leader, auto: !!f.auto, train: trains[+f.train] || null }); } d.remove(); });
     }
 
     async start(line, o) {
@@ -39,7 +47,7 @@
       if (cancelled) return; wait.note('3Dの画面を組み立てています'); await new Promise((ok) => setTimeout(ok, 40)); if (cancelled) return; this.wait = wait;
       // 時刻表の列車を運転する。指定がなければ、その時間帯で次に出る列車
       const k = route.stations[from].i, plan = o.train || RA.nextTrain(this.app.game, line, o.reverse, HOURS[o.time] * 60, k), start = plan ? Math.max(0, Math.round(plan.dep[k] * 60) - 30) : HOURS[o.time] * 3600, base = RA.makeTimetable(route, start, from);
-      const sim = this.sim = new RA.Simulation(route, { start, weather: o.weather, leader: o.leader, from, diagram: RA.diagram(this.app.game, RA.isWeekend(this.app.game.time)), timetable: plan ? RA.trainTimetable(route, plan, base, from) : base });
+      const G = this.app.game, off = !!o.train && RA.diagram(G, true).trains.includes(o.train), sim = this.sim = new RA.Simulation(route, { start, weather: o.weather, leader: o.leader, from, plan, diagram: RA.driveDiagram(G, off || RA.isWeekend(G.time)), /* 他の列車も、選んだ列車と同じ日のダイヤで走らせる */ timetable: plan ? RA.trainTimetable(route, plan, base, from) : base });
       sim.autopilot.enabled = o.auto;
       this.el.hidden = false; document.getElementById('game').hidden = true;
       this.el.innerHTML = `<canvas id="d-canvas"></canvas><div id="d-top"><div><b id="d-line"></b><span id="d-clock"></span></div><div id="d-next"></div><button data-k="exit">地図に戻る</button></div>

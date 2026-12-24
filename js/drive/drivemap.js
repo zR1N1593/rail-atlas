@@ -29,7 +29,7 @@
       const m = this.map; for (const h of ['dragPan', 'scrollZoom', 'touchZoomRotate']) m[h][mode === 2 ? 'enable' : 'disable'](); m.touchZoomRotate.disableRotation(); m.resize(); this.update();
     }
     _make() { // 路線図の背景だけを借り、路線と列車を重ねる
-      const base = this.app.view.map.getStyle(), r = this.sim.route, g = this.app.game, style = { ...base, sources: {}, layers: base.layers.filter((l) => !OWN.includes(l.source)) };
+      const base = this.app.view.map.getStyle(), r = this.sim.route, g = this.app.game, style = { ...base, sources: {}, layers: base.layers.filter((l) => !OWN.includes(l.source)).map((l) => (this.app.view.plainPaint[l.id] ? { ...l, paint: this.app.view.plainPaint[l.id] } : l)) }; // 運転中の地図は、元の色のまま
       for (const k in base.sources) if (!OWN.includes(k)) style.sources[k] = base.sources[k];
       const track = []; for (let i = 0; i < r.pts.length; i += 4) track.push(r.proj.toLonLat(r.pts[i])); track.push(r.proj.toLonLat(r.pts[r.pts.length - 1]));
       const paths = this.app.view.paths, other = g.lines.filter((l) => l.id !== this.line.id).flatMap((l) => Object.entries(paths).filter(([k]) => k.startsWith(l.id + ':')).map(([, c]) => line(c, { color: l.color })));
@@ -52,7 +52,7 @@
     _trains() {
       const { sim } = this, r = sim.route, out = [], add = (route, t, color) => { if (!t.active) return; const c = RA.trainShape(route, t.s, t.length, t.dir, (q) => route.lane(q, t.dir)); if (c) out.push(line(c, { color })); };
       for (const n of this.others()) for (const t of n.trains) add(n.route, t, '#dfe5e9');
-      for (const t of sim.oncoming) add(r, t, '#ffffff'); if (sim.leader) add(r, sim.leader, '#ffffff');
+      for (const t of sim.traffic) add(r, t, '#ffffff'); if (sim.leader) add(r, sim.leader, '#ffffff');
       out.push(line(RA.trainShape(r, sim.train.s, sim.train.length), { color: '#ffb02e' })); return fc(out);
     }
     update() { // 毎コマ呼ばれる。地図の描き直しは重いので、小さい地図では矢印だけを動かし、端に寄ったら地図をずらす

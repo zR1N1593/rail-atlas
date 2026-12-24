@@ -32,7 +32,7 @@
       this.railway = new RA.Railway(sc, sim.route, env);
       this.neighbors = new RA.Neighbors(sc, sim.route, sim.route.neighbors || [], env, this.railway, sim.diagram); for (const n of this.neighbors.list) this.ground.addTrack(n.route, n.skip);
       this.train = new RA.TrainMesh(sc, sim.route, env);
-      this.others = [...(sim.diagram ? Array.from({ length: Math.min(5, sim.oncoming.length) }, () => ({ t: null, on: true })) : sim.oncoming.map((t) => ({ t }))).map((q) => ({ ...q, m: new RA.TrainMesh(sc, sim.route, env) })), // 時刻表の列車は多いので、近い5本だけを描く
+      this.others = [...(sim.diagram ? Array.from({ length: Math.min(6, sim.traffic.length) }, () => ({ t: null, on: true })) : sim.oncoming.map((t) => ({ t }))).map((q) => ({ ...q, m: new RA.TrainMesh(sc, sim.route, env) })), // 時刻表の列車は多いので、近い6本だけを描く
          ...(sim.leader ? [{ t: sim.leader, m: new RA.TrainMesh(sc, sim.route, env) }] : [])];
       this.cab = new RA.Cab(sc, sim.route, env, this.renderer, sun);
       if (rain) {
@@ -98,7 +98,7 @@
       if (this.rain) { this.rain.visible = !under; this.rain.position.set(cam.position.x, cam.position.y - (performance.now() * 0.018 % 8), cam.position.z); }
       const far = RA.rangeFor(this.env); this.railway.update(sim, es, far.rail, bird ? far.rail : undefined); this.city.update(eye, es); this.city.group.visible = !deep; this.ground.update(eye, deep); this.halls.update(eye, far.city, deep); this.stations.update(eye, far.city, deep); this.neighbors.time = sim.time; this.neighbors.update(eye, dt, deep);
       this.train.place(t.s); { const st = r.stations.reduce((a, x) => (Math.abs(x.s - t.s) < Math.abs(a.s - t.s) ? x : a)); this.train.setDoors(t.door, r.doorsRight(st) ? 1 : -1); } if (this.mode === 0) this.cab.update(sim);
-      if (sim.diagram) { const near = sim.oncoming.filter((x) => x.active && Math.abs(x.s - t.s) < far.trains + 600).sort((a, b) => Math.abs(a.s - t.s) - Math.abs(b.s - t.s)), free = this.others.filter((o) => o.on), keep = new Set(near.slice(0, free.length)); for (const o of free) if (o.t && !keep.has(o.t)) { o.t = null; o.m.visible(false); } const has = new Set(free.map((o) => o.t)); for (const x of keep) if (!has.has(x)) free.find((o) => !o.t).t = x; }
+      if (sim.diagram) { const near = sim.traffic.filter((x) => x.active && Math.abs(x.s - t.s) < far.trains + 600).sort((a, b) => Math.abs(a.s - t.s) - Math.abs(b.s - t.s)), free = this.others.filter((o) => o.on), keep = new Set(near.slice(0, free.length)); for (const o of free) if (o.t && !keep.has(o.t)) { o.t = null; o.m.visible(false); } const has = new Set(free.map((o) => o.t)); for (const x of keep) if (!has.has(x)) free.find((o) => !o.t).t = x; }
       for (const o of this.others) {
         if (!o.t) { o.m.visible(false); continue; }
         const s = o.t.s, on = o.t.active && Math.abs(s - es) < far.trains; o.m.visible(on);
