@@ -38,13 +38,15 @@
       const now = ITEMS.find(([k]) => (this.part[k] || 0) < 1); this.el.querySelector('.ld-now').textContent = now ? now[1] + 'を読み込んでいます' : '出発します';
     }
     note(t) { this.el.querySelector('.ld-now').textContent = t; }
-    // 3D の街の読み込み。そろったら(または長くかかりすぎたら) true
-    scene(status, limit = 120000, stuck = 20000) {
+    // 3D の街の読み込み。そろったら true。8秒進まない項目は待たず、全体でも30秒で出発する(残りは運転しながら読む)
+    scene(status, limit = 30000, stuck = 8000) {
       const t = performance.now(); if (this.since === null) { this.since = t; this.el.querySelector('[data-l=skip]').disabled = false; }
-      let all = true, sum = 0; for (const [k, [a, b]] of Object.entries(status)) { this.set(k, a, b); sum += a; if (a < b) all = false; }
-      if (sum !== this.sum) { this.sum = sum; this.moved = t; } // 進んでいる間は待つ。20秒進まなければ出発する
+      let all = true; this.step = this.step || {}; for (const [k, [a, b]] of Object.entries(status)) {
+        this.set(k, a, b); const q = this.step[k] || (this.step[k] = { a: -1, t }); if (q.a !== a) { q.a = a; q.t = t; } if (a >= b) continue;
+        if (t - q.t < stuck) all = false; else this.el.querySelector(`[data-i=${k}] em`).textContent = 'あとで読む';
+      }
       if (!all) this.full = null; else if (!this.full) this.full = t; // 続きの読み込みが始まることがあるので、少しだけ様子を見る
-      return (all && t - this.full > 500 && t - this.since > 800) || t - this.since > limit || t - this.moved > stuck;
+      return (all && t - this.full > 500 && t - this.since > 800) || t - this.since > limit;
     }
     close() { this.el.remove(); }
   };

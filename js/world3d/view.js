@@ -67,7 +67,7 @@
     _nearest(p) { const P = this.sim.route.pts; let b = 0, d = Infinity; for (let i = 0; i < P.length; i += 4) { const q = (P[i].x - p.x) ** 2 + (P[i].z - p.z) ** 2; if (q < d) { d = q; b = i; } } return b * 5; }
     // 引いて見るときは、近くの切り捨てを遠ざけて(奥行きの計算が粗くなるのを防ぐ)、かすみを薄くする
     _depth(dist) { const c = this.camera, n = RA.clamp(dist * 0.02, 0.35, 40), f = this.scene.fog; if (Math.abs(c.near - n) > n * 0.05) { c.near = n; c.far = n > 0.35 ? 30000 : 16000; c.updateProjectionMatrix(); } if (this.haze === undefined) this.haze = f.density; f.density = this.haze / Math.max(1, dist / 900); }
-    update(dt) {
+    update(dt, quiet = false) {
       const { sim, camera: cam, canvas } = this, t = sim.train, r = sim.route, w = canvas.clientWidth, h = canvas.clientHeight;
       const size = this.renderer.getSize(new THREE.Vector2());
       if (w && h && (size.x !== w || size.y !== h)) { this.renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -96,7 +96,7 @@
       this.sun.target.position.set(front.x, front.y, front.z); this.sun.position.set(front.x + 300, front.y + 420, front.z + 260);
       if (this.lamp) { const f = r.at(t.s + 60); this.lamp.position.set(front.x, front.y + 2, front.z); this.lamp.target.position.set(f.x, f.y, f.z); }
       if (this.rain) { this.rain.visible = !under; this.rain.position.set(cam.position.x, cam.position.y - (performance.now() * 0.018 % 8), cam.position.z); }
-      const far = RA.rangeFor(this.env); this.railway.update(sim, es, far.rail, bird ? far.rail : undefined); this.city.update(eye, es); this.city.group.visible = !deep; this.ground.update(eye, deep); this.halls.update(eye, far.city, deep); this.stations.update(eye, far.city, deep); this.neighbors.time = sim.time; this.neighbors.update(eye, dt, deep);
+      const far = RA.rangeFor(this.env); this.railway.update(sim, es, far.rail, bird ? far.rail : undefined); this.city.update(eye, es); if (quiet) for (const t0 = performance.now(); this.city.made && performance.now() - t0 < 30;) this.city.update(eye, es); /* 読み込み中は、街を1コマにまとめて組み立てる */ this.city.group.visible = !deep; this.ground.update(eye, deep); this.halls.update(eye, far.city, deep); this.stations.update(eye, far.city, deep); this.neighbors.time = sim.time; this.neighbors.update(eye, dt, deep);
       this.train.place(t.s); { const st = r.stations.reduce((a, x) => (Math.abs(x.s - t.s) < Math.abs(a.s - t.s) ? x : a)); this.train.setDoors(t.door, r.doorsRight(st) ? 1 : -1); } if (this.mode === 0) this.cab.update(sim);
       if (sim.diagram) { const near = sim.traffic.filter((x) => x.active && Math.abs(x.s - t.s) < far.trains + 600).sort((a, b) => Math.abs(a.s - t.s) - Math.abs(b.s - t.s)), free = this.others.filter((o) => o.on), keep = new Set(near.slice(0, free.length)); for (const o of free) if (o.t && !keep.has(o.t)) { o.t = null; o.m.visible(false); } const has = new Set(free.map((o) => o.t)); for (const x of keep) if (!has.has(x)) free.find((o) => !o.t).t = x; }
       for (const o of this.others) {
@@ -104,7 +104,11 @@
         const s = o.t.s, on = o.t.active && Math.abs(s - es) < far.trains; o.m.visible(on);
         if (on) { o.m.place(s, o.t.dir); o.m.setDoors(o.t.v === 0 ? RA.clamp(Math.min(o.t.dwell, 25 - o.t.dwell) / 2, 0, 1) : 0); }
       }
-      this.renderer.render(this.scene, cam);
+      if (quiet) { // 読み込みの画面に隠れている間は、描画の準備(シェーダー)を裏で進め、できたら、たまにだけ描く。画面を固まらせないため
+        if (!this.warm) { this.warm = 1; const done = () => { this.warm = 2; }; setTimeout(done, 15000); if (this.renderer.compileAsync) this.renderer.compileAsync(this.scene, cam).then(done, done); else done(); }
+        if (this.warm < 2 || performance.now() - (this.drawn || 0) < 1500) return;
+      }
+      this.drawn = performance.now(); this.renderer.render(this.scene, cam); this.drawn = performance.now();
     }
     // 発車する駅のまわりの読み込み具合(読み込み画面に出す)
     progress() {

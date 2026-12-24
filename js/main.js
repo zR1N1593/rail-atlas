@@ -16,6 +16,7 @@
       window.addEventListener('pagehide', () => this.saveOnLeave());
       window.addEventListener('keydown', (e) => this._key(e));
       setInterval(() => { if (this.game && !this.drive.running) this.panels.render(); }, 1000);
+      setInterval(() => { if (document.hidden && this.drive.running && this.drive.wait) this.drive.frame(0); }, 1000); // 別のタブを見ている間も、運転前の読み込みは進める
       let last = performance.now();
       const frame = (now) => {
         const dt = Math.min(0.1, (now - last) / 1000); last = now;

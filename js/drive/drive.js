@@ -45,6 +45,11 @@
       let route; try { route = await RA.prepareRoute(this.app.game, line, o.reverse, (a, b) => wait.set('terrain', a, b), (a, b) => wait.set('route', a, b)); }
       catch (e) { console.error(e); wait.close(); if (!cancelled) this.app.toast('路線を読み込めませんでした。通信を確かめて、もう一度お試しください'); return; } finally { if (!cancelled) this.loading = false; }
       if (cancelled) return; wait.note('3Dの画面を組み立てています'); await new Promise((ok) => setTimeout(ok, 40)); if (cancelled) return; this.wait = wait;
+      try { this._open(line, o, route, from); } catch (e) { // 組み立てられなければ、止まったままにせず地図へ戻す
+        console.error(e); wait.close(); this.wait = null; this.running = false; try { if (this.view) this.view.dispose(); } catch (x) { /* 途中までしかできていない */ } this.view = null; this.el.hidden = true; this.el.innerHTML = ''; document.getElementById('game').hidden = false; if (this._key) window.removeEventListener('keydown', this._key, true); if (this._up) window.removeEventListener('keyup', this._up);
+        this.app.toast((/WebGL/i.test(e.message) ? '3Dを表示できません。ブラウザの「ハードウェア アクセラレーション」を有効にしてください' : '運転を始められませんでした: ' + e.message)); }
+    }
+    _open(line, o, route, from) {
       // 時刻表の列車を運転する。指定がなければ、その時間帯で次に出る列車
       const k = route.stations[from].i, plan = o.train || RA.nextTrain(this.app.game, line, o.reverse, HOURS[o.time] * 60, k), start = plan ? Math.max(0, Math.round(plan.dep[k] * 60) - 30) : HOURS[o.time] * 3600, base = RA.makeTimetable(route, start, from);
       const G = this.app.game, off = !!o.train && RA.diagram(G, true).trains.includes(o.train), sim = this.sim = new RA.Simulation(route, { start, weather: o.weather, leader: o.leader, from, plan, diagram: RA.driveDiagram(G, off || RA.isWeekend(G.time)), /* 他の列車も、選んだ列車と同じ日のダイヤで走らせる */ timetable: plan ? RA.trainTimetable(route, plan, base, from) : base });
@@ -99,10 +104,17 @@
     }
     camera(i) { this.view.setCamera(i); this.say(['運転台', '外観: ドラッグで回す、ホイールで寄る・引く', '沿線', '俯瞰: ドラッグで移動、ホイールで寄る・引く、右ドラッグで回転'][i]); }
     depart() { if (!this.wait || !this.running) return; this.wait.close(); this.wait = null; this.acc = 0; this.hello(); if (this.mapMode) this.map.set(this.mapMode); if (this.lcdMode) this.lcd.set(this.lcdMode); }
+    // 1コマ進める。途中でエラーが起きても画面の更新を止めない。何が起きたかは1度だけ知らせる
     frame(dt) {
+      try { this._frame(dt); this.bad = 0; } catch (e) {
+        this.bad = (this.bad || 0) + 1; if (this.bad === 1) console.error(e); if (!this.running) return; if (this.wait && this.bad > 5) this.depart();
+        if (this.told !== e.message) { this.told = e.message; this.say('表示の一部でエラーが起きました: ' + e.message); }
+      }
+    }
+    _frame(dt) {
       const DT = 1 / 60;
       if (this.wait) { // 街がそろうまで、時計を止めて待つ
-        this.view.update(0); this.hud(); if (this.wait.scene(this.view.progress())) this.depart(); return;
+        this.view.update(0, true); this.hud(); if (this.wait.scene(this.view.progress())) this.depart(); return;
       }
       if (!this.paused) { this.acc = Math.min(this.acc + dt * this.warp, 1.5); while (this.acc >= DT) { this.sim.step(DT); this.acc -= DT; } }
       this.rest += this.paused ? 0 : dt * this.warp; // 全画面の地図の間は3Dが見えないので、たまにだけ描く

@@ -119,7 +119,7 @@
         if ((!c.mesh || (c.low && d < FINE) || (c.dirty && redo && now - (c.touched || 0) > 700)) && d < bd) { bd = d; best = c; }
       }
       if (best && bd > FINE && (this.tick = (this.tick || 0) + 1) % 3) best = null; // 遠い所は3コマに1回だけ作り、動きを止めない
-      if (best) { if (best.mesh) this.redone = now; if (best.mesh) RA.disposeGroup(best.mesh); best.low = bd > FINE + 100; best.mesh = this._buildCell(best); best.dirty = false; this.group.add(best.mesh); }
+      this.made = !!best; if (best) { if (best.mesh) this.redone = now; if (best.mesh) RA.disposeGroup(best.mesh); best.low = bd > FINE + 100; best.mesh = this._buildCell(best); best.dirty = false; this.group.add(best.mesh); }
     }
     // 点 p から R 以内で、読み込みと組み立てが済んだ数 [済み, 全体]
     progress(p, R) {

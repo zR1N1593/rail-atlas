@@ -61,7 +61,7 @@
   const ROAD = { motorway: 16, trunk: 14, primary: 13, secondary: 10, tertiary: 8, minor: 5, service: 3.5, busway: 6 };
 
   const tileUrl = async (z, x, y) => {
-    RA._tileUrl = RA._tileUrl || (await (await fetch(INDEX, { signal: AbortSignal.timeout(15000) })).json()).tiles[0];
+    RA._tileUrl = RA._tileUrl || (await (await fetch(INDEX, { signal: AbortSignal.timeout(8000) })).json()).tiles[0];
     return RA._tileUrl.replace("{z}", z).replace("{x}", x).replace("{y}", y);
   };
   // 線路が渡る水面を調べる(粗いタイルで十分)。→ (x, z) => 水面か
@@ -100,9 +100,11 @@
     async _fetch(key) {
       this.loading++;
       try {
-        const [x, y] = key.split('/').map(Number), r = await fetch(await tileUrl(Z, x, y));
-        if (!r.ok) throw new Error(r.status);
-        const t = this._convert(RA.parseTile(new Uint8Array(await r.arrayBuffer()), ['building', 'transportation', 'water', 'park', 'landcover']), x, y); this.ready.set(key, t); return t;
+        const [x, y] = key.split('/').map(Number); let data = null;
+        for (let n = 0; !data; n++) try { // 返事がなければ打ち切り、間をあけて2回までやり直す
+          const r = await fetch(await tileUrl(Z, x, y), { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(r.status); data = await r.arrayBuffer();
+        } catch (e) { if (n >= 2 || this.dead) throw e; await new Promise((ok) => setTimeout(ok, 800 * (n + 1))); }
+        const t = this._convert(RA.parseTile(new Uint8Array(data), ['building', 'transportation', 'water', 'park', 'landcover']), x, y); this.ready.set(key, t); return t;
       } finally { this.loading--; }
     }
     _convert(layers, x, y) { // タイル座標 → 路線の座標(m)
