@@ -103,21 +103,27 @@
         if (k === 'z') { e.preventDefault(); this.history(e.shiftKey ? 'redo' : 'undo'); }
         if (k === 'y') { e.preventDefault(); this.history('redo'); }
         if (k === 's') { e.preventDefault(); this.save(true); }
+        if (k === 'k' || k === 'f') { e.preventDefault(); this._find(); }
         return;
       }
+      if (e.key === 'CapsLock') { this.tools.track.keep = e.getModifierState('CapsLock'); return this.hud.render(); }
       if (e.shiftKey && this.tools.tool === 'track' && /^Digit[1-7]$/.test(e.code)) { this.tools.track.level = 4 - +e.code[5]; return this.hud.render(); }
-      if (k === 'escape') { if (this.tools.tool === 'select') this.select(null); else if (this.tools.tool === 'track' && this.tools.from) RA.toolModes.track.right(this.tools); else this.tools.set('select'); }
+      if (k === 'escape') { if (this.tools.tool === 'select') this.select(null); else if (this.tools.tool === 'track' && this.tools.from) RA.toolModes.track.stop(this.tools); else if (this.tools.place) RA.toolModes.station.right(this.tools); else if (this.tools.tool === 'stops') this.tools.finish(); else this.tools.set('select'); }
       else if (k === 'enter' && e.target.tagName !== 'BUTTON') this.tools.finish();
       else if (k === ' ') { e.preventDefault(); if (this.speed) { this._resume = this.speed; this.setSpeed(0); } else this.setSpeed(this._resume || 1); }
       else if (k >= '1' && k <= '4') this.setSpeed(+k);
-      else if (k === 'v') this.tools.set('select');
-      else if (k === 's') this.tools.set('station');
-      else if (k === 'l') this.tools.set('line');
-      else if (k === 't') this.tools.set('track'); else if (k === 'b') this.tools.set('range'); else if (k === 'x') this.tools.set('erase'); else if (k === 'm') RA.openNetmap(this); else if (k === 'h') RA.hideUi(!document.getElementById('game').classList.contains('bare'));
+      else if (k === ',' || k === '.') this.setSpeed(RA.clamp(this.speed + (k === '.' ? 1 : -1), 0, 4));
+      else if ({ t: 1, p: 1, v: 1, b: 1, x: 1 }[k]) this.tools.toggle({ t: 'track', p: 'station', v: 'range', b: 'range', x: 'erase' }[k]);
+      else if (k === 'n' || k === 'l') RA.newLine(this);
+      else if (k === 's') { const s = this.selection; if (this.tools.tool === 'stops') this.tools.finish(); else if (s && s.type === 'line') this.tools.set('stops', { lineId: s.id }); else this.toast('停車駅を編集する路線を、先に選んでください'); }
+      else if (k === 'e') { if (this.selection && this.selection.type === 'tracks') RA.tracksInput(this, { dataset: { e: 'off' } }, false); }
+      else if (k === 'd') this.hud.demand(); else if (k === 'r') { const n = document.querySelector('#inspector [data-f=name]'); if (n) { e.preventDefault(); n.focus(); n.select(); } }
+      else if (k === '/') { e.preventDefault(); this._find(); } else if (k === '?' || k === 'f1') { e.preventDefault(); RA.keysDialog(); } else if (k === 'm') RA.openNetmap(this); else if (k === 'h' || k === 'f2') RA.hideUi(!document.getElementById('game').classList.contains('bare'));
       else if (k === 'backspace' && this.tools.back()) e.preventDefault();
       else if ((k === 'pageup' || k === 'pagedown') && this.tools.tool === 'track') { e.preventDefault(); this.tools.track.level = RA.clamp(this.tools.track.level + (k === 'pageup' ? 1 : -1), -3, 3); this.hud.render(); }
       else if ((k === 'delete' || k === 'backspace') && this.selection) { const s = this.selection; if (s.type === 'tracks') { if (this.do('dropTracks', { keys: s.keys, stations: s.stations })) this.select(null); } else if (s.type === 'hall') this.do('dropHall', { id: s.id }); else if (s.type === 'line' || s.type === 'station') { if (this.game.station(s.id) && s.type === 'station' && this.game.station(s.id).node) this.do('dropTracks', { keys: [], stations: [s.id] }); else this.do(s.type === 'line' ? 'removeLine' : 'removeStation', { id: s.id }); } }
     }
+    _find() { if (this.tools.tool === 'line' || this.tools.tool === 'stops') return; this.panels.tab = 'stations'; this.panels.render(true); const f = document.getElementById('find'); if (f) f.focus(); else this.toast('まだ駅がありません'); }
     _demo(cityId) {
       const city = RA.cities.find((c) => c.id === cityId) || RA.cities[0];
       this.start(RA.Game.create(city, 'sandbox'));

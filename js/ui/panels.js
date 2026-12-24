@@ -6,7 +6,7 @@
 
   const views = {
     lines(g, r) {
-      if (!g.lines.length) return none('まだ路線がありません。下の「路線を作る」で駅をつなぐと、すぐに運転できます。');
+      if (!g.lines.length) return '<div class="row"><button data-a="new-line" class="primary">＋ 新しい路線</button></div>' + none('まだ路線がありません。「新しい路線」で駅をつなぐと、すぐに運転できます。');
       const one = (l) => {
         const x = r && r.lines[l.id], n = l.stops.length - (RA.isLoop(l.stops) ? 1 : 0);
         return `<tr class="pick" data-line="${l.id}" draggable="true"><td>${RA.badge(l)}${RA.esc(l.name)}<div class="sub">${RA.modes[l.mode].name}・${l.pass && l.pass.length ? RA.stopCount(l) + '駅に停車(全' + n + '駅)' : n + '駅'}</div></td>
@@ -61,7 +61,7 @@
   function chart(c, h) { // 日ごとの差引(収入−維持費−建設)
     const d = window.devicePixelRatio || 1, w = c.clientWidth, H = c.clientHeight, x = c.getContext('2d'); c.width = w * d; c.height = H * d; x.scale(d, d);
     const v = h.map((q) => q.revenue - q.upkeep - q.construction), s = [...v].sort((a, b) => a - b), top = Math.max(1, s[Math.floor(s.length * 0.98)]), low = Math.min(0, s[Math.floor(s.length * 0.05)]), Y = (q) => 6 + (top - RA.clamp(q, low, top)) / (top - low || 1) * (H - 12), bw = w / v.length;
-    v.forEach((q, i) => { x.fillStyle = q < 0 ? '#b3261e' : '#0b6b5d'; const a = Y(0), b = Y(q); x.fillRect(i * bw, Math.min(a, b), Math.max(1, bw - 0.6), Math.max(1, Math.abs(a - b))); }); x.fillStyle = '#5b6b78'; x.fillRect(0, Y(0), w, 1);
+    v.forEach((q, i) => { x.fillStyle = q < 0 ? '#b3261e' : '#5f7a55'; const a = Y(0), b = Y(q); x.fillRect(i * bw, Math.min(a, b), Math.max(1, bw - 0.6), Math.max(1, Math.abs(a - b))); }); x.fillStyle = '#5b6b78'; x.fillRect(0, Y(0), w, 1);
   }
   // 路線記号
   RA.badge = (l) => `<i class="badge ${l.shape && RA.badgeShapes[l.shape] ? 'bs-' + l.shape : ''}" style="--c:${l.color};background:${l.color};color:${dark(l.color) ? '#fff' : '#17232e'}">${RA.esc(l.symbol || l.name.slice(0, 1))}</i>`;
@@ -96,7 +96,7 @@
       else if (d.delete) { if (confirm('このセーブを削除しますか?')) { RA.saves.remove(d.delete); this.render(true); } }
       else if (d.a === 'save') { app.save(true); this.render(true); }
       else if (d.a === 'export') RA.saves.exportFile(app.game);
-      else if (d.a === 'timetable') RA.openTimetable(app);
+      else if (d.a === 'new-line') RA.newLine(app); else if (d.a === 'timetable') RA.openTimetable(app);
       else if (d.a === 'interchange') RA.interchangeDialog(app);
       else if (d.a === 'clear') RA.clearDialog(app);
       else if (d.a === 'import') { const f = document.createElement('input'); f.type = 'file'; f.accept = '.save'; f.onchange = () => RA.openFile(app, f.files[0], app.game); f.click(); }

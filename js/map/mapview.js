@@ -6,6 +6,12 @@
   const fc = (features) => ({ type: 'FeatureCollection', features });
   const point = (p, properties) => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } });
 
+  // 背景の地図を生成り色に寄せる(文字はそのまま)。元の色は、運転中の地図で使うので取っておく
+  const warm = (style) => {
+    const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), tone = (c) => { x.clearRect(0, 0, 1, 1); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const [r, g, b, a] = x.getImageData(0, 0, 1, 1).data; if (!a) return c; const L = (r + g + b) / 3, k = L / 255, t = [L + 5 * k, L + 1 * k, L - 11 * k + (b - (r + g) / 2) * 0.25].map((v) => Math.round(RA.clamp(v, 0, 255))); return `rgba(${t.join()},${Math.round(a / 2.55) / 100})`; }, deep = (v) => (typeof v === 'string' ? (/^(#|rgb|hsl)/.test(v) ? tone(v) : v) : Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, deep(w)])) : v), was = {};
+    for (const l of style.layers) if (['background', 'fill', 'line'].includes(l.type) && l.paint) { was[l.id] = l.paint; l.paint = deep(l.paint); } return was;
+  };
+
   RA.MapView = class {
     constructor(el) {
       this.map = new maplibregl.Map({ container: el, style: EMPTY, center: [60, 30], zoom: 1.6, attributionControl: false, dragRotate: false, doubleClickZoom: false });
@@ -22,6 +28,7 @@
         if (!r.ok) throw new Error(r.status);
         style = await r.json();
       } catch (e) { this.offline = true; } // 地図が取れなくても無地の背景で遊べる
+      this.plainPaint = warm(style);
       await new Promise((done) => {
         this.map.setStyle(style, { diff: false });
         const poll = () => { try { if (this.map.getStyle() && this.map.style._loaded) return done(); } catch (e) { /* 読込中 */ } setTimeout(poll, 50); };

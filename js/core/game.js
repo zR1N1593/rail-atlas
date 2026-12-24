@@ -43,12 +43,13 @@
     addVia(g, { key, index, lon, lat }) { const e = g.edges[key]; if (g.locked(e)) return "開業した線路は動かせません"; (e.via = e.via || []).splice(index, 0, [lon, lat]); if (e.rad) e.rad = null; unshape(g, key); },
     moveVia(g, { key, index, lon, lat }) { const e = g.edges[key]; if (g.locked(e)) return "開業した線路は動かせません"; e.via[index] = [lon, lat]; unshape(g, key); },
     dropVia(g, { key, index }) { const e = g.edges[key]; if (g.locked(e)) return "開業した線路は動かせません"; e.via.splice(index, 1); if (e.rad) e.rad = null; unshape(g, key); },
-    addLine(g, { stops, mode, level, follow = false }) { // follow: 今ある線路の上を通る
+    addLine(g, { stops, mode, level, follow = false, levels = {}, cars }) { // follow: 今ある線路の上を通る。levels: 新しく引く区間ごとの構造 {'小さい駅|大きい駅': 'elevated'}
       const n = g.lines.length; let pass = []; if (follow) { const q = RA.routeStops(g, stops, mode, {}); if (q.error) return q.error; stops = q.stops; pass = q.pass; }
       g.lines.push({
         id: g.nextId++, name: (n + 1) + '号線', color: RA.lineColors[n % RA.lineColors.length], mode, level,
         stops: [...stops], builtStops: [], headway: RA.balance.headway.default, cars: RA.modes[mode].defaultCars, ...(pass.length ? { pass } : {}),
       });
+      g.edgeKeys(stops, mode).forEach((k) => { const v = levels[k.split('|').slice(0, 2).join('|')]; if (!g.edges[k] && RA.levels[v]) g.edges[k] = { level: v, built: false }; }); if (cars) g.lines[n].cars = RA.clamp(Math.round(+cars), ...RA.modes[mode].cars);
       if (follow) { const l = g.lines[n]; l.cars = Math.min(l.cars, RA.carLimit(g, l).max); } g.lastAdded = g.lines[n].id;
     },
     // 種別を足す: 同じ線路と駅を使い、停車駅・区間・色・ダイヤだけが違う路線を、同じ系統に作る

@@ -2,7 +2,7 @@
 (function (RA) {
   const esc = RA.esc, ORDER = [['own', '自分で決めた順'], ['name', '名前'], ['riders', '利用者'], ['trains', '編成の数'], ['mode', '種類'], ['near', '画面の中心に近い順']];
   RA.lineOrder = 'own';
-  RA.lineBar = () => `<div class="row"><button data-a="timetable">時刻表・ダイヤ</button><button data-a="clear">まとめて削除</button></div><div class="row"><label class="sub">並び <select data-sort="1">${ORDER.map(([k, n]) => `<option value="${k}" ${k === RA.lineOrder ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>`;
+  RA.lineBar = () => `<div class="row"><button data-a="new-line" class="primary" title="新しい路線を作る (N)">＋ 新しい路線</button><button data-a="timetable">ダイヤ</button><button data-a="clear">整理</button></div><div class="row"><label class="sub">並び <select data-sort="1">${ORDER.map(([k, n]) => `<option value="${k}" ${k === RA.lineOrder ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>`;
   RA.lineSort = function (g, r) {
     const k = RA.lineOrder; if (k === 'own') return null; const L = [...g.lines], q = (l) => (r && r.lines[l.id] ? r.lines[l.id].riders : -1), c = window.app && window.app.view.map.getCenter(), M = Object.keys(RA.modes), near = new Map(k === 'near' && c ? L.map((l) => [l.id, Math.min(...l.stops.map((s) => RA.dist(g.station(s), { lon: c.lng, lat: c.lat })))]) : []);
     return L.sort({ name: (a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }), riders: (a, b) => q(b) - q(a), trains: (a, b) => g.trainsFor(b, b.stops) - g.trainsFor(a, a.stops), mode: (a, b) => M.indexOf(b.mode) - M.indexOf(a.mode), near: (a, b) => near.get(a.id) - near.get(b.id) }[k]);
