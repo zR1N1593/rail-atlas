@@ -15,7 +15,7 @@
   RA.trackOf = function (g, l, a, b, back) {
     const k = RA.edgeKey(a, b, l.mode), n = (g.edges[k] && g.edges[k].tracks) || 2, own = RA.ownIndex(n); if (n < 2) return { id: k + '#1', single: true };
     const v = l.run && l.run[a + '>' + b]; let i = own; if (v !== undefined) i = v; else if (!l.run) { if (l.pair) { const x = RA.clamp(own + (l.lane || 0), 0, n - 2); i = back ? n - 2 - x : x; } else i = RA.clamp(own + (l.lane || 0), 0, own); }
-    i = RA.clamp(i, 0, n - 1); const other = l.run && l.run[b + '>' + a]; return { id: k + '#' + (a < b ? i : n - 1 - i), single: other !== undefined && other === n - 1 - i }; // 行きと帰りが同じ1本なら、単線と同じに扱う
+    i = RA.clamp(i, 0, n - 1); return { id: k + '#' + (a < b ? i : n - 1 - i), single: false };
   };
   // 走り方のひな形: 停車順、区間の所要時間、停車時間、待避できる駅
   function shape(g, l, dir) {
