@@ -1,0 +1,32 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>路線編集の画面の案</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#3c3a36;font:14px/1.6 "BIZ UDPGothic","Yu Gothic UI",Meiryo,sans-serif}
+main{max-width:1400px;margin:auto;padding:28px 16px}h1{font-size:22px;font-weight:500;margin:0 0 4px}h2{font-size:19px;font-weight:500;margin:40px 0 2px}p{margin:0 0 12px;color:#6b665d}
+.fit{overflow:hidden;border:1px solid #e0d9cb}.s{position:relative;width:1400px;height:850px;transform-origin:0 0;overflow:hidden;--p:#f6f2e9;--l:#d9d1c0;--k:#7f2c2b}
+.one main>*:not(.fit),.one .fit:not(.show){display:none}.one main{padding:0}.one .fit{border:0}
+.s>*{position:absolute}.bg{inset:0;width:100%;height:100%;filter:sepia(.32) saturate(.72)}svg{inset:0}svg text{font-size:15px;font-weight:700;paint-order:stroke;stroke:#fff;stroke-width:5px}
+.bar{inset:0 0 auto;height:56px;background:var(--p);border-bottom:1px solid var(--l);display:flex;align-items:center;gap:34px;padding:0 28px}.bar span:last-child{margin-left:auto}
+.box{background:var(--p);border:1px solid var(--l)}.sub{color:#736c60;font-size:12px}.k{color:var(--k)}
+.b{display:inline-block;padding:9px 16px;border:1px solid var(--l);background:#fffdf8;white-space:nowrap}.b.on{background:#3c3a36;border-color:#3c3a36;color:#fff}.b.go{background:var(--k);border-color:var(--k);color:#fff}
+.seg{display:flex}.seg .b+.b{border-left:0}.row{display:flex;align-items:center;gap:12px}.sp{margin-left:auto}
+.dock{left:50%;bottom:28px;transform:translateX(-50%);width:1120px}.dock .row{padding:14px 20px}.dock .row+.row{border-top:1px solid var(--l)}
+.list{top:56px;left:0;bottom:0;width:372px;border-width:0 1px 0 0;padding:20px 24px}.list h3,.pop h3{margin:0;font-size:20px;font-weight:500}
+.st{display:flex;align-items:center;height:34px;font-size:16px}.st i{width:15px;height:15px;border-radius:50%;border:3px solid #333;background:#fff;margin:0 14px 0 2px}.st .sp{color:#9a9284;letter-spacing:2px}
+.sec{margin-left:7px;border-left:5px solid #d2553f;padding:9px 0 9px 21px;display:flex;align-items:center;gap:10px}.sec .b{padding:4px 11px;font-size:13px}.sec.sel{background:#ece4d3}
+.pop{padding:16px 18px}
+</style><main><h1>路線編集の画面の案</h1><p>路線を引いている途中の画面です。背景は実際のゲームの地図、路線と金額は見本です。色は仮で、違いは操作のしかたです。</p><div id="o"></div></main>
+<script>
+const P=[['豊洲',847,611],['東陽',940,560],['南砂町',1034,522],['葛西',1160,503]],sty=[['高架',''],['地上','1 0'],['地下','12 7']];
+const map=(sel,plus)=>`<svg width="1400" height="850">${P.slice(1).map((q,i)=>{const p=P[i],d=`M${p[1]} ${p[2]}L${q[1]} ${q[2]}`;return (sel===i?`<path d="${d}" stroke="#ffd257" stroke-width="20" stroke-linecap="round"/>`:'')+`<path d="${d}" stroke="#d2553f" stroke-width="${i===1?5:9}" stroke-dasharray="${i===2?'12 7':''}"/>`}).join('')}
+<path d="M1160 503L1262 440" stroke="#d2553f" stroke-width="4" stroke-dasharray="3 7" stroke-linecap="round"/>${plus?P.slice(1).map((q,i)=>{const x=(P[i][1]+q[1])/2,y=(P[i][2]+q[2])/2;return `<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#7f2c2b" stroke-width="2"/><path d="M${x-5} ${y}h10M${x} ${y-5}v10" stroke="#7f2c2b" stroke-width="2"/>`}).join(''):''}
+${P.map(([n,x,y])=>`<circle cx="${x}" cy="${y}" r="8" fill="#fff" stroke="#333" stroke-width="4"/><text x="${x-14}" y="${y-18}" text-anchor="middle">${n}</text>`).join('')}<path d="M1262 440l0 22 5-5 5 10 4-2-5-10 7 0z" fill="#222" stroke="#fff"/></svg>`;
+const b=(t,c='')=>`<span class="b ${c}">${t}</span>`,seg=(a,on)=>`<div class="seg">${a.map((t,i)=>b(t,i===on?'on':'')).join('')}</div>`,L=['地上','高架','地下'],M=['路面電車','地下鉄','通勤鉄道','高速鉄道'];
+const top_='<div class="bar"><b>Rail Atlas</b><span>9月28日(日) 08:51</span><span>資金 1,500億円</span></div>';
+const S={
+e1:['1　道具バー','下のバーに、引くための道具を全部まとめる。種類と構造はボタンで切り替え、費用を見ながら地図を押していく。今の操作に一番近い。',map()+top_+`<div class="box dock"><div class="row"><span class="sub">次の駅をクリック。ダブルクリックで完成</span><span class="sp">3区間　7.4 km</span><b>建設費 362億円</b></div><div class="row">${seg(['選択','駅を置く','路線を引く'],2)}${seg(M,2)}${seg(L,2)}<span class="sp"></span>${b('1つ戻す')}${b('完成','go')}</div></div>`],
+e2:['2　駅の一覧','左に路線図のような縦の一覧。地図を押すと駅が増え、一覧で並べ替えや削除、区間ごとの構造の変更ができる。長い路線をきちんと作りたい人向け。',map(2)+top_+`<div class="box list"><h3>新しい路線</h3><div class="row" style="margin:12px 0 16px">${b('通勤鉄道 ▾')}${b('10両 ▾')}</div>${P.map(([n],i)=>`<div class="st"><i></i>${n}<span class="sp">↕　×</span></div>`+(i<3?`<div class="sec ${i===2?'sel':''}">${i===2?seg(L,2):b(['高架','地上'][i]+' ▾')}<span class="sub sp">${['2.6','1.8','3.0'][i]} km　${['110','95','110'][i]} km/h</span></div>`:'')).join('')}<div class="st k" style="margin-top:8px">＋ 地図を押して駅を足す</div><div style="position:absolute;left:24px;right:24px;bottom:24px"><div class="row" style="border-top:1px solid var(--l);padding:12px 0">建設費<b class="sp" style="font-size:20px">362億円</b></div><div class="row">${b('やめる')}<span class="b go" style="flex:1;text-align:center">この路線を作る</span></div></div></div>`],
+e3:['3　地図の上で直接','パネルを出さず、線や駅を押すとその場に小さなメニューが出る。線の「＋」で途中に駅を足し、線を引っぱって曲げる。地図が一番広く、手早い。',map(2,1)+top_+`<div class="box pop" style="left:1010px;top:560px;width:330px"><h3>南砂町 – 葛西</h3><div class="sub" style="margin:2px 0 12px">3.0 km　最高 110 km/h　207億円</div>${seg(L,2)}<div class="row" style="margin-top:12px">${b('途中に駅')}${b('曲げる')}${b('消す')}</div></div><div class="box row" style="left:50%;transform:translateX(-50%);bottom:28px;padding:12px 16px 12px 22px"><span>通勤鉄道 ▾</span><span>7.4 km</span><b>362億円</b>${b('1つ戻す')}${b('完成','go')}</div>`]};
+document.getElementById('o').outerHTML=Object.entries(S).map(([k,[t,d,h]])=>`<h2>${t}</h2><p>${d}</p><div class="fit" id="${k}"><div class="s"><img class="bg" src="bgmap.jpg" alt="">${h}</div></div>`).join('');
+const one=location.hash.slice(1);if(S[one]){document.documentElement.classList.add('one');document.getElementById(one).classList.add('show')}
+const fit=()=>document.querySelectorAll('.fit').forEach(f=>{const k=f.clientWidth/1400;f.firstChild.style.transform=`scale(${k})`;f.style.height=850*k+'px'});fit();addEventListener('resize',fit);
+</script></html>

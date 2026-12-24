@@ -50,16 +50,17 @@
     // 操作の入口。成功したら true
     do(op, args) {
       const err = this.game.do(op, args);
-      if (err) this.toast(err);
+      if (err) this.toast(err); else if (this.game.editNote) { this.toast(this.game.editNote); this.game.editNote = ''; }
       return !err;
     }
     construct() { if (this.do('construct')) this.toast('開業しました'); }
-    history(dir) { this.tools.cancel(); this.game[dir](); }
+    history(dir) { const t = this.tools; if (dir === 'undo' && t.tool === 'track' && t.pieces.length) return t.back(); t.cancel(); this.game[dir](); }
     _changed() {
       const g = this.game;
       g.result = RA.assign(g, this.demand);
       const s = this.selection;
-      if (s && !(s.type === 'line' ? g.line(s.id) : g.station(s.id))) this.selection = null;
+      if (s && s.type === 'tracks') { s.keys = s.keys.filter((k) => g.edges[k]); s.stations = s.stations.filter((x) => g.station(x)); if (!s.keys.length && !s.stations.length) this.selection = null; }
+      else if (s && !(s.type === 'line' ? g.line(s.id) : s.type === 'hall' ? g.halls.some((h) => h.id === s.id) : s.type === 'group' ? g.groups.some((q) => q.id === s.id) : g.station(s.id))) this.selection = null; if (this.tools && ['stops', 'via'].includes(this.tools.tool) && !g.line(this.tools.lineId)) this.tools.set('select');
       this.refresh();
     }
     refresh() {
@@ -69,7 +70,8 @@
     }
     select(sel, fly) {
       this.selection = sel;
-      if (fly && sel) {
+      if (sel && (sel.type === 'track' || (sel.edge && sel.type !== 'line'))) sel = { type: 'tracks', keys: [sel.edge], stations: [] };
+      if (this.selection !== sel) this.selection = sel; if (fly && sel && ['station', 'line'].includes(sel.type)) {
         const s = this.game.station(sel.type === 'station' ? sel.id : this.game.line(sel.id).stops[0]);
         this.view.map.easeTo({ center: [s.lon, s.lat] });
       }
@@ -95,7 +97,7 @@
       clearTimeout(this._toast); this._toast = setTimeout(() => el.classList.remove('show'), 2600);
     }
     _key(e) {
-      if (!this.game || this.drive.running || this.drive.loading || document.querySelector("dialog[open]") || /INPUT|SELECT/.test(e.target.tagName)) return;
+      if (!this.game || this.drive.running || this.drive.loading || document.querySelector("dialog[open]") || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       const k = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey) {
         if (k === 'z') { e.preventDefault(); this.history(e.shiftKey ? 'redo' : 'undo'); }
@@ -103,14 +105,18 @@
         if (k === 's') { e.preventDefault(); this.save(true); }
         return;
       }
-      if (k === 'escape') { if (this.tools.tool === 'select') this.select(null); else this.tools.set('select'); }
+      if (e.shiftKey && this.tools.tool === 'track' && /^Digit[1-7]$/.test(e.code)) { this.tools.track.level = 4 - +e.code[5]; return this.hud.render(); }
+      if (k === 'escape') { if (this.tools.tool === 'select') this.select(null); else if (this.tools.tool === 'track' && this.tools.from) RA.toolModes.track.right(this.tools); else this.tools.set('select'); }
       else if (k === 'enter' && e.target.tagName !== 'BUTTON') this.tools.finish();
       else if (k === ' ') { e.preventDefault(); if (this.speed) { this._resume = this.speed; this.setSpeed(0); } else this.setSpeed(this._resume || 1); }
       else if (k >= '1' && k <= '4') this.setSpeed(+k);
       else if (k === 'v') this.tools.set('select');
       else if (k === 's') this.tools.set('station');
       else if (k === 'l') this.tools.set('line');
-      else if (k === 'delete' && this.selection) this.do(this.selection.type === 'line' ? 'removeLine' : 'removeStation', { id: this.selection.id });
+      else if (k === 't') this.tools.set('track'); else if (k === 'b') this.tools.set('range'); else if (k === 'x') this.tools.set('erase'); else if (k === 'm') RA.openNetmap(this); else if (k === 'h') RA.hideUi(!document.getElementById('game').classList.contains('bare'));
+      else if (k === 'backspace' && this.tools.back()) e.preventDefault();
+      else if ((k === 'pageup' || k === 'pagedown') && this.tools.tool === 'track') { e.preventDefault(); this.tools.track.level = RA.clamp(this.tools.track.level + (k === 'pageup' ? 1 : -1), -3, 3); this.hud.render(); }
+      else if ((k === 'delete' || k === 'backspace') && this.selection) { const s = this.selection; if (s.type === 'tracks') { if (this.do('dropTracks', { keys: s.keys, stations: s.stations })) this.select(null); } else if (s.type === 'hall') this.do('dropHall', { id: s.id }); else if (s.type === 'line' || s.type === 'station') { if (this.game.station(s.id) && s.type === 'station' && this.game.station(s.id).node) this.do('dropTracks', { keys: [], stations: [s.id] }); else this.do(s.type === 'line' ? 'removeLine' : 'removeStation', { id: s.id }); } }
     }
     _demo(cityId) {
       const city = RA.cities.find((c) => c.id === cityId) || RA.cities[0];

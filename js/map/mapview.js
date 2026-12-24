@@ -31,11 +31,12 @@
     }
     _addLayers() {
       const m = this.map;
-      for (const id of ["demand", "lines", "vias", "draft", "stations"]) m.addSource(id, { type: 'geojson', data: fc([]) });
+      this.hide = { lines: new Set(), groups: new Set(), modes: new Set(), levels: new Set() }; this.show = { marks: false, real: false, photo: false, levels: false };
+      for (const id of RA.mapSources) m.addSource(id, { type: 'geojson', data: fc([]) });
       m.addLayer({ id: 'demand', type: 'circle', source: 'demand', paint: {
         'circle-color': ['match', ['get', 'kind'], 'homes', '#1b6ec2', '#e07a1f'], 'circle-opacity': 0.4,
         'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 8, ['*', 0.02, ['sqrt', ['get', 'n']]], 14, ['*', 0.35, ['sqrt', ['get', 'n']]]] } });
-      const offset = ['get', 'offset'], round = { 'line-cap': 'round', 'line-join': 'round' };
+      const offset = ['get', 'offset'], round = { 'line-cap': 'round', 'line-join': 'round' }; RA.editLayers(m, 'under');
       m.addLayer({ id: 'line-pick', type: 'line', source: 'lines', paint: { 'line-width': 16, 'line-opacity': 0, 'line-offset': offset } });
       m.addLayer({ id: 'line-halo', type: 'line', source: 'lines', filter: ['get', 'selected'], layout: round, paint: { 'line-color': '#17232e', 'line-width': ['+', 5, ['get', 'width']], 'line-offset': offset } });
       m.addLayer({ id: 'line-built', type: 'line', source: 'lines', filter: ['get', 'built'], layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-offset': offset } });
@@ -48,19 +49,20 @@
         'circle-stroke-color': ['case', ['get', 'built'], '#17232e', '#1b6ec2'] } });
       m.addLayer({ id: 'station-names', type: 'symbol', source: 'stations', minzoom: 10, layout: {
         'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 13, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true },
-        paint: { 'text-color': '#17232e', 'text-halo-color': '#fff', 'text-halo-width': 1.8 } });
+        paint: { 'text-color': '#17232e', 'text-halo-color': '#fff', 'text-halo-width': 1.8 } }); RA.editLayers(m, 'over');
     }
+    hidden(game, l) { const H = this.hide; return H.lines.has(l.id) || (l.group && H.groups.has(l.group)) || H.modes.has(l.mode); }
     render(game, selection) {
       const sel = selection || {}, lines = [], vias = [];
       this.offsets = {}; this.paths = {};
       for (const l of game.lines) {
-        const built = new Set(this._pairs(l.builtStops)), width0 = RA.modes[l.mode].width, half = l.cars * RA.vehicles[l.mode].carLength / 2 + 10, selected = sel.type === 'line' && sel.id === l.id;
+        if (game.stations.length && this.hidden(game, l)) continue; const built = new Set(this._pairs(l.builtStops)), width0 = RA.modes[l.mode].width, half = l.cars * RA.vehicles[l.mode].carLength / 2 + 10, selected = sel.type === 'line' && sel.id === l.id;
         for (const stops of [l.stops, l.builtStops]) {
           if (stops.length < 2) continue;
           const al = RA.alignment(game, stops, l.mode, half);
           this._pairs(stops).forEach((k, i) => {
             const id = l.id + ':' + k;
-            if (this.paths[id]) return;
+            if (this.paths[id]) return; if (this.hide.levels.size && this.hide.levels.has(Math.round(RA.mainLevel(game.edges[k + '|' + l.mode])))) return;
             let coords = al.pts.slice(al.stationIndex[i], al.stationIndex[i + 1] + 1).map(al.proj.toLonLat);
             if (stops[i] > stops[i + 1]) coords = coords.reverse(); // 向きをそろえる(駅IDの小さい側から)
             const width = width0 + Math.max(0, ((game.edges[k + '|' + l.mode] || {}).tracks || 2) - 2) * 0.9; // 本数が多い線路は太く
@@ -74,8 +76,9 @@
       this._sideBySide(game, lines);
       this.map.getSource('lines').setData(fc(lines));
       this.map.getSource('vias').setData(fc(vias));
-      this.map.getSource('stations').setData(fc(game.stations.map((s) => point(s, {
-        id: s.id, name: s.name, built: s.built, selected: sel.type === 'station' && sel.id === s.id,
+      RA.renderEdit(this, game, sel); const picked = new Set(sel.type === 'tracks' ? sel.stations : []);
+      this.map.getSource('stations').setData(fc(game.stations.filter((s) => !s.node).map((s) => point(s, {
+        id: s.id, name: s.name, built: s.built, selected: (sel.type === 'station' && sel.id === s.id) || picked.has(s.id),
         n: Math.min(3, Math.max(0, game.lines.filter((l) => l.stops.includes(s.id)).length - 1)),
       }))));
     }
@@ -113,8 +116,9 @@
       }
       const v = withVia && this.map.queryRenderedFeatures(box, { layers: ["vias"] })[0];
       if (v) return { type: "via", key: v.properties.key, index: v.properties.index };
+      const more = RA.pickEdit(this, pt, box, withVia); if (more) return more;
       const l = this.map.queryRenderedFeatures(pt, { layers: ["line-pick"] })[0];
-      return l ? { type: "line", id: l.properties.id, edge: l.properties.edge } : null;
+      return l ? { type: "line", id: l.properties.id, edge: l.properties.edge } : RA.pickTrack(this, pt);
     }
     // 画面上で一番近い地名を駅名の候補にする
     placeName(pt) {

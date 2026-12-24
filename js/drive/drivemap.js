@@ -1,6 +1,6 @@
 // 運転中の地図: 自分の列車の位置を、隅の小さい地図か全画面の地図で見る。路線図と同じ地図を使う。見た目は style.css の #d-map
 (function (RA) {
-  const OWN = ['demand', 'lines', 'vias', 'draft', 'stations'], fc = (features) => ({ type: 'FeatureCollection', features }), line = (coordinates, properties = {}) => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
+  const OWN = RA.mapSources, fc = (features) => ({ type: 'FeatureCollection', features }), line = (coordinates, properties = {}) => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
   // 列車が今いる範囲の線(先頭 → 最後尾)。off = 横のずれ
   RA.trainShape = function (route, s, length, dir = 1, off = () => 0) {
     const out = [], n = Math.max(1, Math.ceil(length / 20));
@@ -34,7 +34,7 @@
       const track = []; for (let i = 0; i < r.pts.length; i += 4) track.push(r.proj.toLonLat(r.pts[i])); track.push(r.proj.toLonLat(r.pts[r.pts.length - 1]));
       const paths = this.app.view.paths, other = g.lines.filter((l) => l.id !== this.line.id).flatMap((l) => Object.entries(paths).filter(([k]) => k.startsWith(l.id + ':')).map(([, c]) => line(c, { color: l.color })));
       const mine = new Set(r.all.map((x) => x.id)), stop = (name, coordinates, kind) => ({ type: 'Feature', properties: { name, kind }, geometry: { type: 'Point', coordinates } });
-      const S = [...g.stations.filter((x) => !mine.has(x.id)).map((x) => stop(x.name, [x.lon, x.lat], 'other')), ...r.all.map((x) => stop(x.name, r.proj.toLonLat(r.at(x.c)), x.pass ? 'pass' : 'stop'))];
+      const S = [...g.stations.filter((x) => !x.node && !mine.has(x.id)).map((x) => stop(x.name, [x.lon, x.lat], 'other')), ...r.all.filter((x) => !x.node).map((x) => stop(x.name, r.proj.toLonLat(r.at(x.c)), x.pass ? 'pass' : 'stop'))];
       const src = (data) => ({ type: 'geojson', data }), round = { 'line-cap': 'round', 'line-join': 'round' }, kind = (a, b, c) => ['match', ['get', 'kind'], 'stop', a, 'pass', b, c];
       Object.assign(style.sources, { m_other: src(fc(other)), m_track: src(line(track)), m_stops: src(fc(S)), m_trains: src(fc([])) });
       style.layers.push({ id: 'm_other', type: 'line', source: 'm_other', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': 0.55 } },

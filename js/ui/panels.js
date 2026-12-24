@@ -6,24 +6,25 @@
 
   const views = {
     lines(g, r) {
-      if (!g.lines.length) return none('まだ路線がありません。下の「路線を引く」で駅をつなぐと、すぐに運転できます。');
+      if (!g.lines.length) return none('まだ路線がありません。下の「路線を作る」で駅をつなぐと、すぐに運転できます。');
       const one = (l) => {
         const x = r && r.lines[l.id], n = l.stops.length - (RA.isLoop(l.stops) ? 1 : 0);
-        return `<tr class="pick" data-line="${l.id}"><td>${RA.badge(l)}${RA.esc(l.name)}<div class="sub">${RA.modes[l.mode].name}・${l.pass && l.pass.length ? RA.stopCount(l) + '駅に停車(全' + n + '駅)' : n + '駅'}</div></td>
+        return `<tr class="pick" data-line="${l.id}" draggable="true"><td>${RA.badge(l)}${RA.esc(l.name)}<div class="sub">${RA.modes[l.mode].name}・${l.pass && l.pass.length ? RA.stopCount(l) + '駅に停車(全' + n + '駅)' : n + '駅'}</div></td>
           <td class="num">${x ? RA.num(x.riders) : '設計中'}</td><td class="num ${x && x.maxCrowd > 1 ? 'bad' : ''}">${x ? Math.round(x.maxCrowd * 100) + '%' : ''}</td></tr>`;
       }, seen = new Set(), rows = [];
+      const by = RA.lineSort(g, r); if (by) return RA.lineBar(g) + `<table><tr><th>路線</th><th class="num">利用者/日</th><th class="num">混雑</th></tr>${by.map(one).join('')}</table>`;
       for (const l of g.lines) { // 系統に入っている路線は、見出しの下にまとめる
         const q = l.group && g.groups.find((x) => x.id === l.group); if (!q) { rows.push(one(l)); continue; }
         if (seen.has(q.id)) continue; seen.add(q.id); const m = g.lines.filter((x) => x.group === q.id), sum = m.reduce((a, x) => a + ((r && r.lines[x.id] && r.lines[x.id].riders) || 0), 0);
-        rows.push(`<tr class="group"><td>${RA.esc(q.name)}<span class="sub">　${m.some((x) => x.kind) ? '種別 ' + m.length : '系統・' + m.length + '路線'}</span></td><td class="num">${RA.num(sum)}</td><td></td></tr>` + m.map(one).join(''));
+        rows.push(`<tr class="group pick" data-group="${q.id}"><td>${q.symbol ? RA.badge({ color: m[0].color, symbol: q.symbol, name: q.name, shape: q.shape }) : ''}${RA.esc(q.name)}<span class="sub">　${m.some((x) => x.kind) ? '種別 ' + m.length : '系統・' + m.length + '路線'}</span></td><td class="num">${RA.num(sum)}</td><td></td></tr>` + m.map(one).join(''));
       }
-      return `<div class="row"><button data-a="timetable">時刻表・ダイヤ</button><button data-a="clear">まとめて削除</button></div><table><tr><th>路線</th><th class="num">利用者/日</th><th class="num">混雑</th></tr>${rows.join('')}</table>`;
+      return RA.lineBar(g) + `<table><tr><th>路線</th><th class="num">利用者/日</th><th class="num">混雑</th></tr>${rows.join('')}</table><p class="sub">ドラッグで並べ替え。路線の上に重ねて落とすと、1つの系統にまとまります。見出しを押すと、系統をまとめて編集できます。</p>`;
     },
     stations(g, r) {
       if (!g.stations.length) return none('まだ駅がありません。');
       const n = (s) => (r && r.stations[s.id]) || 0;
       const odd = RA.interchanges(g).filter((x) => x.names.length > 1).length;
-      return `${odd ? `<div class="row"><button data-a="interchange">乗換駅の名前をそろえる(${odd}か所)</button></div>` : ''}<table><tr><th>駅</th><th class="num">乗車/日</th></tr>${[...g.stations].sort((a, b) => n(b) - n(a)).map((s) =>
+      return `<div class="row"><input id="find" type="search" placeholder="駅・地名を探す" aria-label="駅・地名を探す" style="flex:1"></div><div id="found"></div>${odd ? `<div class="row"><button data-a="interchange">乗換駅の名前をそろえる(${odd}か所)</button></div>` : ''}<table><tr><th>駅</th><th class="num">乗車/日</th></tr>${RA.realStations(g).sort((a, b) => n(b) - n(a)).map((s) =>
         `<tr class="pick" data-station="${s.id}"><td>${RA.esc(s.name)}</td><td class="num">${s.built ? RA.num(n(s)) : '設計中'}</td></tr>`).join('')}</table>`;
     },
     money(g, r) {
@@ -63,7 +64,7 @@
     v.forEach((q, i) => { x.fillStyle = q < 0 ? '#b3261e' : '#0b6b5d'; const a = Y(0), b = Y(q); x.fillRect(i * bw, Math.min(a, b), Math.max(1, bw - 0.6), Math.max(1, Math.abs(a - b))); }); x.fillStyle = '#5b6b78'; x.fillRect(0, Y(0), w, 1);
   }
   // 路線記号
-  RA.badge = (l) => `<i class="badge" style="background:${l.color};color:${dark(l.color) ? '#fff' : '#17232e'}">${RA.esc(l.symbol || l.name.slice(0, 1))}</i>`;
+  RA.badge = (l) => `<i class="badge ${l.shape && RA.badgeShapes[l.shape] ? 'bs-' + l.shape : ''}" style="--c:${l.color};background:${l.color};color:${dark(l.color) ? '#fff' : '#17232e'}">${RA.esc(l.symbol || l.name.slice(0, 1))}</i>`;
   const dark = (c) => { const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 150; };
 
   RA.Panels = class {
@@ -71,24 +72,24 @@
       this.app = app; this.tab = 'lines';
       this.el = document.getElementById('panel'); this.tabs = document.getElementById('tabs');
       this.tabs.addEventListener('click', (e) => { const t = e.target.dataset.tab; if (t) { this.tab = t; this.render(true); } });
-      this.el.addEventListener('click', (e) => this._click(e));
-      this.el.addEventListener('change', () => {
+      this.el.addEventListener('click', (e) => this._click(e)); RA.dragLines(this); this.el.addEventListener('input', (e) => { if (e.target.id === 'find') RA.findPlace(app, e.target.value); });
+      this.el.addEventListener('change', (e) => { if (e.target.dataset.sort) { RA.lineOrder = e.target.value; e.target.blur(); return this.render(true); }
         const base = document.getElementById('fare-base');
         if (base) app.do('fare', { base: base.value, perKm: document.getElementById('fare-km').value, steps: this._steps() });
       });
     }
     render(force) {
-      if (!force && this.el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // 入力中は書き換えない
+      if (this.drag) return; const find = document.getElementById('find'); if (find && find.value && !force) return; if (!force && this.el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // 入力中は書き換えない
       this.tabs.innerHTML = Object.entries(TABS).map(([k, n]) => `<button data-tab="${k}" class="${k === this.tab ? 'on' : ''}">${n}</button>`).join('');
       this.el.innerHTML = `<h2>${TABS[this.tab]}</h2>` + views[this.tab](this.app.game, this.app.game.result);
       const c = document.getElementById('money-chart'); if (c) chart(c, this.app.game.history);
     }
     _steps() { const km = [...this.el.querySelectorAll('.fare-step-km')], y = [...this.el.querySelectorAll('.fare-step-yen')]; return km.map((k, i) => ({ km: k.value, perKm: y[i].value })); }
     _click(e) {
-      const t = e.target.closest('[data-line],[data-station],[data-loan],[data-step],[data-a],[data-delete]');
+      const t = e.target.closest('[data-line],[data-group],[data-place],[data-station],[data-loan],[data-step],[data-a],[data-delete]');
       if (!t) return;
       const d = t.dataset, app = this.app;
-      if (d.line) app.select({ type: 'line', id: +d.line }, true);
+      if (d.line) app.select({ type: 'line', id: +d.line }, true); else if (d.group) app.select({ type: 'group', id: +d.group }); else if (d.place) { const [lon, lat] = d.place.split(','); app.view.map.easeTo({ center: [+lon, +lat], zoom: Math.max(13, app.view.map.getZoom()) }); }
       else if (d.station) app.select({ type: 'station', id: +d.station }, true);
       else if (d.step) { const s = this._steps(), f = app.game.fare; if (d.step === 'add') s.push({ km: s.length ? +s[s.length - 1].km + 20 : 20, perKm: f.perKm }); else s.splice(+d.step, 1); app.do('fare', { base: f.base, perKm: f.perKm, steps: s }); this.render(true); }
       else if (d.loan) app.do('loan', { amount: +d.loan });

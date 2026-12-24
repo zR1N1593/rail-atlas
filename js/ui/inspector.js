@@ -6,6 +6,10 @@
       this.app = app; this.el = document.getElementById('inspector');
       this.el.addEventListener('click', (e) => this._click(e));
       this.el.addEventListener('change', (e) => this._change(e));
+      // 停車駅の順番をドラッグで変える
+      const li = (e) => e.target.closest && e.target.closest('li[data-m]'), clear = () => this.el.querySelectorAll('.over').forEach((x) => x.classList.remove('over')); this.el.addEventListener('dragstart', (e) => { const x = li(e); if (!x) return; this.drag = x.dataset.m; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.dataset.m); });
+      this.el.addEventListener('dragover', (e) => { const x = li(e); if (!this.drag || !x) return; e.preventDefault(); clear(); x.classList.add('over'); }); this.el.addEventListener('dragend', () => { this.drag = null; clear(); this.render(true); });
+      this.el.addEventListener('drop', (e) => { const x = li(e), from = this.drag; this.drag = null; if (!x || from === null || from === undefined) return; e.preventDefault(); if (from !== x.dataset.m) app.do('moveStop', { id: app.selection.id, from: +from, to: +x.dataset.m, follow: app.tools.follow }); this.render(true); });
     }
     render(force) {
       const box = document.getElementById('track-panel'); if (box) this.trackOpen = box.open; const sp = document.getElementById('speed-panel'); if (sp) this.speedOpen = sp.open; const top = this.el.scrollTop;
@@ -13,7 +17,8 @@
       this.el.hidden = !sel;
       if (!sel) return;
       if (!force && this.el.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
-      this.el.innerHTML = sel.type === 'line' ? this._line(g, g.line(sel.id)) : this._station(g, g.station(sel.id)); this.el.scrollTop = top;
+      if (this.drag) return; const s = sel.type === 'station' ? g.station(sel.id) : null;
+      this.el.innerHTML = sel.type === 'line' ? this._line(g, g.line(sel.id)) : sel.type === 'tracks' ? RA.tracksPanel(g, sel) : sel.type === 'hall' ? RA.hallPanel(g, g.halls.find((h) => h.id === sel.id)) : sel.type === 'group' ? RA.groupPanel(g, g.groups.find((q) => q.id === sel.id)) : s.node ? RA.nodePanel(g, s) : this._station(g, s); this.el.scrollTop = top; if (sel.type === 'line') RA.drawLevels(g, g.line(sel.id));
     }
     _line(g, l) {
       const x = g.result && g.result.lines[l.id], m = RA.modes[l.mode], H = RA.balance.headway;
@@ -27,11 +32,11 @@
         <h3>運行</h3><div class="row"><button data-a="timetable">時刻表・ダイヤ</button><button data-a="auto-diagram">ダイヤを自動生成</button></div><div class="row">${l.periods ? '' : `<label>間隔 <input type="number" data-f="headway" min="${H.min}" max="${H.max}" value="${l.headway}"> 分</label>`}
 </div>
         <h3>車両</h3>${RA.trainPanel(g, l)}
-        ${this._periods(l)}
+        ${this._periods(l)}${RA.lineEdit(g, l)}
         <div class="row"><label>未着工区間の構造 <select data-f="level">${Object.entries(RA.levels).map(([k, v]) => `<option value="${k}" ${k === l.level ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div>
         ${this._track(g, l)}${RA.speedPanel(g, l, this.speedOpen)}${RA.trackPanel(g, l, this.trackOpen)}
         <h3>停車駅</h3>${RA.isLoop(l.stops) ? '' : '<button data-a="extend-start">この先へ延ばす</button>'}
-        <ul class="stops" style="--c:${l.color}">${l.stops.map((id, i) => `<li class="${(l.pass || []).includes(id) ? 'pass' : ''}"><span>${RA.esc(g.station(id).name)}${(l.pass || []).includes(id) ? ' <i class="sub">通過</i>' : ''}</span>${i && i < l.stops.length - 1 ? `<button data-pass="${id}" title="停車と通過を切り替える">${(l.pass || []).includes(id) ? '停車にする' : '通過'}</button>` : ''}<button data-plat="${i}" title="線路とホームの形、番線">ホーム</button><button data-drop="${i}" title="この駅を路線から外す" aria-label="${RA.esc(g.station(id).name)}を路線から外す">×</button></li>`).join('')}</ul>
+        <ul class="stops" style="--c:${l.color}">${l.stops.map((id, i) => (RA.isNode(g, id) ? '' : `<li ${(l.pass || []).includes(id) || (RA.isLoop(l.stops) && i === l.stops.length - 1) ? '' : `draggable="true" data-m="${RA.stopsOf(l).indexOf(id)}"`} class="${(l.pass || []).includes(id) ? 'pass' : ''}"><span>${RA.esc(g.station(id).name)}${(l.pass || []).includes(id) ? ' <i class="sub">通過</i>' : ''}${l.only && l.only[id] ? ` <i class="sub">${l.only[id] === 'on' ? '乗車だけ' : '降車だけ'}</i>` : ''}</span><select class="act" data-act="${id}" aria-label="${RA.esc(g.station(id).name)}の操作"><option value="">…</option><option value="begin">ここから始める</option><option value="end">ここで終える</option><option value="on">乗車だけにする</option><option value="off">降車だけにする</option><option value="both">乗り降りできるようにする</option></select>${i && i < l.stops.length - 1 ? `<button data-pass="${id}" title="停車と通過を切り替える">${(l.pass || []).includes(id) ? '停車にする' : '通過'}</button>` : ''}<button data-plat="${i}" title="線路とホームの形、番線">ホーム</button><button data-drop="${i}" title="この駅を路線から外す" aria-label="${RA.esc(g.station(id).name)}を路線から外す">×</button></li>`)).join('')}</ul>
         ${RA.isLoop(l.stops) ? `<div class="row"><label>環状線の終点 <select data-f="loop-end">${RA.loopEnds(g, l).map((id) => `<option value="${id}" ${id === l.stops[0] ? 'selected' : ''}>${RA.esc(g.station(id).name)}</option>`).join('')}</select></label><button data-a="loop-auto">おまかせ</button></div><p class="sub">1周の区切りの駅です。時刻表の列車はここで始まり、ここで終わります。</p>` : '<button data-a="extend-end">この先へ延ばす</button>'}
         <div class="row" style="margin-top:14px"><button class="danger" data-a="remove">路線を廃止</button><button data-a="close">閉じる</button></div>`;
     }
@@ -51,12 +56,13 @@
       const lines = g.lines.filter((l) => l.stops.includes(s.id)), n = g.result && g.result.stations[s.id];
       return `<div class="row"><input data-f="name" value="${RA.esc(s.name)}" maxlength="40" aria-label="駅名" style="flex:1"></div>
         <table>${s.built ? row('乗車/日', RA.num(n || 0)) : row('建設費', RA.money(g.stationCost(s)))}</table>
-        ${lines.length ? '<button data-a="timetable">この駅の時刻表</button>' : ''}<h3>路線</h3>${lines.length ? `<table>${lines.map((l) => `<tr class="pick" data-line="${l.id}"><td><i class="swatch" style="background:${l.color}"></i>${RA.esc(l.name)}</td></tr>`).join('')}</table>` : '<p class="sub">まだ路線が通っていません。</p>'}
+        ${lines.length ? '<button data-a="timetable">この駅の時刻表</button>' : ''}${RA.stationEdit(g, s, this.app)}<h3>路線</h3>${lines.length ? `<table>${lines.map((l) => `<tr class="pick" data-line="${l.id}"><td><i class="swatch" style="background:${l.color}"></i>${RA.esc(l.name)}</td></tr>`).join('')}</table>` : '<p class="sub">まだ路線が通っていません。</p>'}
         <div class="row" style="margin-top:14px"><button class="danger" data-a="remove">駅を撤去</button><button data-a="close">閉じる</button></div>`;
     }
     _click(e) {
       const t = e.target.closest('button,[data-line]'); if (!t) return;
       const app = this.app, sel = app.selection, d = t.dataset;
+      if (d.station) return app.select({ type: 'station', id: +d.station }, true); if (d.e && t.tagName === 'BUTTON') { this._edit(t, false); return this.render(true); } if (d.cell) { app.do('toggleStop', { id: +d.id, station: +d.cell, follow: app.tools.follow }); return this.render(true); }
       if (d.t && t.tagName === 'BUTTON') { RA.trackInput(app, app.game.line(sel.id), t); return this.render(true); }
       if (d.pass) return app.do('passStop', { id: sel.id, station: +d.pass }); if (d.plat) return RA.editStation(app, sel.id, +d.plat);
       if (d.line) app.select({ type: 'line', id: +d.line });
@@ -72,7 +78,10 @@
       else if (d.a === 'extend-start') app.tools.extend(sel.id, true);
       else if (d.a === 'extend-end') app.tools.extend(sel.id, false);
     }
+    _edit(t, change) { const app = this.app, sel = app.selection; if (!sel) return; const f = { line: RA.lineInput, tracks: RA.tracksInput, hall: RA.hallInput, group: RA.groupInput, station: sel.type === 'station' && RA.isNode(app.game, sel.id) ? RA.nodeInput : RA.stationInput }[sel.type]; f(app, t, change); }
     _change(e) {
+      if (e.target.dataset.act) { const id = this.app.selection.id, station = +e.target.dataset.act, v = e.target.value; if (v === 'begin' || v === 'end') this.app.do('endLine', { id, station, start: v === 'begin' }); else this.app.do('stopUse', { id, station, use: v }); return this.render(true); }
+      if (e.target.dataset.e) { this._edit(e.target, true); return this.render(true); }
       if (e.target.dataset.v) { RA.speedInput(this.app, this.app.game.line(this.app.selection.id), e.target); return this.render(true); }
       if (e.target.dataset.t) { RA.trackInput(this.app, this.app.game.line(this.app.selection.id), e.target, e.target.value); return this.render(true); }
       const f = e.target.dataset.f, v = e.target.value, app = this.app, sel = app.selection;
