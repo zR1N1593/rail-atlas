@@ -17,14 +17,14 @@
   }
 
   // → { header, nodes:[{lon,lat,level,name|null}], edges:[{a,b,tracks,tram,flags,pts:[{lon,lat,level}]}], lines:[{name,color,stops,path}] }
-  RA.parseTrainsworld = async function (buffer) {
+  RA.parseTrainsworld = async function (buffer, unpacked) { // unpacked: 圧縮をほどき終えたら呼ぶ
     let raw = new Uint8Array(buffer);
     if (raw[0] === 0x1f && raw[1] === 0x8b) raw = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     const tag = (o) => String.fromCharCode(...raw.subarray(o, o + 4));
     if (tag(0) !== 'TWG1') throw new Error('Trainsworld の保存ファイルではありません');
     const n = new DataView(raw.buffer, raw.byteOffset).getUint32(4, true), header = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + n)));
     if (!['TWT6', 'TWT7'].includes(tag(8 + n))) throw new Error('この版の保存データには対応していません(' + tag(8 + n) + ')。Trainsworld で開いて保存し直すと読めることがあります');
-    return { header, ...RA.parseTrainsworldTrack(raw.subarray(8 + n)) };
+    if (unpacked) await unpacked(raw.length); return { header, ...RA.parseTrainsworldTrack(raw.subarray(8 + n)) };
   };
   RA.parseTrainsworldTrack = function (bytes) {
     if (String.fromCharCode(...bytes.subarray(0, 4)) === 'TWT7') return RA.parseTWT7(new Reader(bytes, 20), lonLat);
@@ -64,10 +64,14 @@
   };
 
   // 解読した内容 → このゲームの路線。[{ name, color, mode, km, stops:[{key,name,lon,lat}], vias:[[lon,lat]...], levels }]
-  RA.convertTrainsworld = function (tw) {
-    if (tw.stations) return convert7(tw);
+  RA.convertTrainsworld = function (tw) { const it = steps(tw); let q; do q = it.next(); while (!q.done); return q.value; };
+  // 1路線ごとに each(済んだ数, 全体) を待ちながら変換する(進み具合の表示用)
+  RA.convertTrainsworldSlowly = async function (tw, each) { const it = steps(tw); let q; while (!(q = it.next()).done) await each(q.value, tw.lines.length); return q.value; };
+  function* steps(tw) {
+    if (tw.stations) return yield* convert7(tw); let nth = 0;
     const { nodes, edges } = tw, out = [], G = (y) => 1 / Math.cosh(y / 1000 / R); // その緯度での、図法のmm → 実際の長さの比
     for (const l of tw.lines) {
+      yield nth++;
       let stops = l.stops.filter((s, i, a) => s !== a[i - 1]); if (stops.length < 2) continue;
       // 通る線路を順にたどって点の列にする
       const pts = []; let tram = 0;
@@ -97,7 +101,7 @@
   };
   RA.twTools = () => ({ corner, simplify, lonLat, G: (y) => 1 / Math.cosh(y / 1000 / R) });
   // 0.5 の線路網 → 路線
-  function convert7(tw) {
+  function* convert7(tw) {
     const G = (y) => 1 / Math.cosh(y / 1000 / R), shapes = RA.twShape(tw, corner, G), out = [];
     for (const s of tw.stations.values()) if (s.platforms && shapes[s.edge]) { const p = RA.twAt(shapes[s.edge], s.at); Object.assign(s, p, lonLat(p.x, p.y)); }
     const seq = (tw.order || tw.lines.map((l, i) => i)).map((i) => tw.lines[i]);
@@ -106,8 +110,8 @@
     for (const l of seq) { const w = { out: RA.twWalk(tw, shapes, good(l.stops), l.path), back: RA.twWalk(tw, shapes, good(l.back), l.backPath) }; ways.set(l, w); }
     const stopped = new Map(); // 駅ごとの、列車が停まる線路(線路の端 a から見て左から何本目か)
     for (const l of seq) for (const [w, ids] of [[ways.get(l).out, good(l.stops)], [ways.get(l).back, good(l.back)]]) if (w) w.stops.forEach((s, i) => { if (!stopped.has(ids[i])) stopped.set(ids[i], new Set()); stopped.get(ids[i]).add(s.d ? s.lane : s.n - 1 - s.lane); });
-    for (const l of seq) {
-      const ids = l.stops.filter((s, i, a) => s !== a[i - 1] && tw.stations.get(s).x !== undefined); if (ids.length < 2) continue;
+    let nth = 0; for (const l of seq) {
+      yield nth++; const ids = l.stops.filter((s, i, a) => s !== a[i - 1] && tw.stations.get(s).x !== undefined); if (ids.length < 2) continue;
       const vias = [], levels = [], profiles = [], tracks = [], lens = [], rads = [], rails = [], way = ways.get(l), run = {}; let km = 0, arrive, tram = 0, missing = 0;
       for (let i = 1; i < ids.length; i++) {
         const A = tw.stations.get(ids[i - 1]), B = tw.stations.get(ids[i]), path = way.out ? way.out.segs[i - 1] : RA.twPath(tw, shapes, A, B, arrive), g = G(A.y); let pts = [A, B], len = RA.dist(A, B) * 1000, ctl = null;

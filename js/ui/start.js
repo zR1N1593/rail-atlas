@@ -39,7 +39,7 @@
       else if (d.a === 'pick') this.picking = true;
       else if (d.a === 'back') this.picking = false;
       else if (d.a === 'go') return this.app.start(RA.Game.create(this.city, this.mode));
-      else if (d.load) { try { return this.app.start(RA.saves.load(d.load)); } catch (err) { return this.app.toast('読み込めません: ' + err.message); } }
+      else if (d.load) { const id = d.load; return void RA.loadSave(this.app, () => RA.saves.data(id)).catch((err) => this.app.toast('読み込めません: ' + err.message)); }
       else return;
       this.show();
     }

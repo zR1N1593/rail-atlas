@@ -2,18 +2,19 @@
 (function (RA) {
   // game があればそこへ路線を加え、なければ新しいゲームを始める
   RA.openFile = async function (app, file, game) {
-    if (!file) return;
+    if (!file) return; const size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : (n / 1e6).toFixed(1) + ' MB'); let p = null;
     try {
-      const buf = await file.arrayBuffer(), b = new Uint8Array(buf);
+      p = RA.progress('ファイルを読み込んでいます', [['ファイルを開く', 1], ['圧縮をほどく', 2], ['線路と駅を読む', 2], ['路線に直す', 5]]); await p.go(0, 0, size(file.size)); const buf = await file.arrayBuffer(), b = new Uint8Array(buf);
       const tw = (b[0] === 0x1f && b[1] === 0x8b) || String.fromCharCode(...b.subarray(0, 4)) === 'TWG1';
       if (!tw) {
-        if (game) return app.toast('Trainsworld の .save ファイルを選んでください');
-        return app.start(RA.Game.fromJSON(JSON.parse(new TextDecoder().decode(b))));
+        p.close(); if (game) return app.toast('Trainsworld の .save ファイルを選んでください');
+        return await RA.loadSave(app, () => JSON.parse(new TextDecoder().decode(b)));
       }
-      const data = await RA.parseTrainsworld(buf), lines = RA.convertTrainsworld(data), skipped = data.lines.length - lines.length;
+      await p.go(1); const data = await RA.parseTrainsworld(buf, (n) => { p.note(1, size(n)); return p.go(2); }); p.note(2, `線路 ${data.edges.length}`);
+      await p.go(3); const lines = await RA.convertTrainsworldSlowly(data, (i, n) => p.step(3, i / n, `${i} / ${n}路線`)), skipped = data.lines.length - lines.length; await p.go(4); p.close(); p = null;
       if (!lines.length) return app.toast('電車の路線が見つかりませんでした。Trainsworld で路線に停車駅を設定してから保存してください');
       choose(app, lines, skipped, game, { state: RA.twState(data, lines) });
-    } catch (e) { console.warn(e); app.toast('読み込めません: ' + (e instanceof SyntaxError ? 'ファイルの形式が違います' : e.message)); }
+    } catch (e) { console.warn(e); app.toast('読み込めません: ' + (e instanceof SyntaxError ? 'ファイルの形式が違います' : e instanceof TypeError ? 'ファイルが壊れているか、途中で切れています' : e.message)); } finally { if (p) p.close(); }
   };
   function choose(app, lines, skipped, game, data) {
     const d = document.createElement('dialog');
@@ -23,9 +24,10 @@
       ${game ? '' : `<label style="display:block;margin-top:12px;cursor:pointer"><input type="checkbox" name="state" checked> 資金・日付・運賃・収支の記録も引き継ぐ<div class="sub">${data.state.text}</div></label>`}
       <div class="row" style="margin-top:14px"><button class="primary" value="go">読み込む</button><button value="no">やめる</button></div></form>`;
     d.addEventListener('click', (e) => { const a = e.target.dataset && e.target.dataset.all; if (a !== undefined) d.querySelectorAll('[name=l]').forEach((c) => { c.checked = !!a; }); });
-    d.addEventListener('close', () => {
+    d.addEventListener('close', async () => {
       const all = d.querySelector('[name=state]'), pick = [...d.querySelectorAll('[name=l]:checked')].map((c) => lines[+c.value]); d.remove();
       if (d.returnValue !== 'go') return; if (!pick.length) return app.toast('路線が選ばれていません');
+      const p = RA.progress(game ? '路線を加えています' : '新しいゲームを作っています', [['駅と線路を置き、利用者を計算する', 6], ['地図を描く', 3], ['保存する', 1]]); try { await p.go(0, 0, `${pick.length}路線`);
       const state = !game && all && all.checked ? data.state : null, g = game || RA.Game.create(RA.cityFor(pick), state ? state.mode : 'sandbox');
       if (state) Object.assign(g, state.values);
       if (!game) app.start(g);
@@ -34,7 +36,7 @@
       const every = pick.flatMap((l) => l.stops), lon = every.map((s) => s.lon), lat = every.map((s) => s.lat);
       app.select({ type: 'line', id: app.game.lines[app.game.lines.length - pick.length].id });
       app.view.map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 90, bottom: 110, left: 390, right: 340 }, maxZoom: 14, animate: false });
-      app.save(); const odd = RA.interchanges(g).filter((x) => x.names.length > 1).length; if (odd) setTimeout(() => RA.interchangeDialog(app), 400); app.toast(pick.length + '路線を読み込みました。次からは開始画面の「続きから」で開けます');
+      await p.go(1); await RA.mapReady(app.view, 6000, (v) => p.step(1, v)); await p.go(2); app.save(); await p.go(3); const odd = RA.interchanges(g).filter((x) => x.names.length > 1).length; if (odd) setTimeout(() => RA.interchangeDialog(app), 400); app.toast(pick.length + '路線を読み込みました。次からは開始画面の「続きから」で開けます'); } catch (e) { console.warn(e); app.toast('読み込めません: ' + e.message); } finally { p.close(); }
     });
     document.body.append(d); d.showModal();
   }
