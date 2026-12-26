@@ -10,7 +10,7 @@
       const one = (l) => {
         const x = r && r.lines[l.id], n = l.stops.length - (RA.isLoop(l.stops) ? 1 : 0);
         return `<tr class="pick" data-line="${l.id}" draggable="true"><td>${RA.badge(l)}${RA.esc(l.name)}<div class="sub">${RA.modes[l.mode].name}・${l.pass && l.pass.length ? RA.stopCount(l) + '駅に停車(全' + n + '駅)' : n + '駅'}</div></td>
-          <td class="num">${x ? RA.num(x.riders) : '設計中'}</td><td class="num ${x && x.maxCrowd > 1 ? 'bad' : ''}">${x ? Math.round(x.maxCrowd * 100) + '%' : ''}</td></tr>`;
+          <td class="num">${x ? RA.num(x.riders) : l.builtStops.length > 1 && !r ? '計算中' : '設計中'}</td><td class="num ${x && x.maxCrowd > 1 ? 'bad' : ''}">${x ? Math.round(x.maxCrowd * 100) + '%' : ''}</td></tr>`;
       }, seen = new Set(), rows = [];
       const by = RA.lineSort(g, r); if (by) return RA.lineBar(g) + `<table><tr><th>路線</th><th class="num">利用者/日</th><th class="num">混雑</th></tr>${by.map(one).join('')}</table>`;
       for (const l of g.lines) { // 系統に入っている路線は、見出しの下にまとめる
@@ -50,7 +50,7 @@
     saves(g) {
       return `<p>${RA.esc(g.city.name)}・${g.mode === 'normal' ? '経営あり' : '自由に作る'}</p><p class="sub">ゲーム内の1日ごとに自動保存します。保存先はこのブラウザです。</p>
         <div class="row"><button class="primary" data-a="save">保存</button><button data-a="export">ファイルに書き出す</button></div>
-        <h3>Trainsworld の路線</h3><p class="sub">Trainsworld の「セーブデータ」からダウンロードした .save を選ぶと、路線をこのゲームに加えます。</p><div class="row"><button data-a="import">ファイルを選ぶ</button></div>
+        <h3>Trainsworld の路線</h3><p class="sub">Trainsworld の「セーブデータ」からダウンロードした .save を選ぶと、路線をこのゲームに加えます。逆に、このゲームの路線を Trainsworld で開ける .save にもできます。</p><div class="row"><button data-a="import">読み込む</button><button data-a="export-tw">Trainsworld 用に書き出す</button></div>
         <div class="row"><button data-a="clear">路線の一斉削除・やり直し</button></div>
         <div class="row"><button data-a="menu">保存して開始画面へ</button></div>
         <h3>保存済み</h3><table>${RA.saves.list().map((s) => `<tr><td>${RA.esc(s.city)} ${s.day}日目<div class="sub">${new Date(s.savedAt).toLocaleString('ja-JP')}</div></td>
@@ -95,7 +95,7 @@
       else if (d.loan) app.do('loan', { amount: +d.loan });
       else if (d.delete) { if (confirm('このセーブを削除しますか?')) { RA.saves.remove(d.delete); this.render(true); } }
       else if (d.a === 'save') { app.save(true); this.render(true); }
-      else if (d.a === 'export') RA.saves.exportFile(app.game);
+      else if (d.a === 'export') RA.saves.exportFile(app.game); else if (d.a === 'export-tw') RA.exportTrainsworld(app);
       else if (d.a === 'new-line') RA.newLine(app); else if (d.a === 'timetable') RA.openTimetable(app);
       else if (d.a === 'interchange') RA.interchangeDialog(app);
       else if (d.a === 'clear') RA.clearDialog(app);

@@ -43,7 +43,7 @@
       if (!nodes[a] || !nodes[b]) throw new Error('線路のつながりを読めません');
       let px = nodes[a].x, py = nodes[a].y;
       for (let k = r.count(); k > 0; k--) { px += r.s(); py += r.s(); const radius = r.u() / 1000; pts.push({ ...lonLat(px, py), radius, level: r.s() }); }
-      edges.push({ a, b, tracks: flags & 255, tram: !!(flags & 512), flags, pts });
+      edges.push({ a, b, tracks: flags & 3 || 2, tram: !!(flags & 512), flags, pts });
     }
     lines.push(...RA._twLines(r, nodes, edges));
     return { nodes, edges, lines, rest: r };

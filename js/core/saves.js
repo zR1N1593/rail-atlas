@@ -12,6 +12,7 @@
     data(id) { return read()[id].data; },
     load(id) { return RA.Game.fromJSON(read()[id].data); },
     remove(id) { const all = read(); delete all[id]; localStorage.setItem(KEY, JSON.stringify(all)); },
+    download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); },
     exportFile(game) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(game)], { type: 'application/json' }));

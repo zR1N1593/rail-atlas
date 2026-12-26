@@ -16,9 +16,11 @@
   };
   // 地図の絵がそろうまで待つ。通信が遅いときは limit で先へ進む
   RA.mapReady = async function (view, limit = 6000, each) { const t0 = performance.now(), m = view.map; while (performance.now() - t0 < limit) { await new Promise((ok) => setTimeout(ok, 100)); let ok = true; try { ok = m.loaded() && m.areTilesLoaded(); } catch (e) { /* 準備中 */ } if (ok) return true; if (each) each((performance.now() - t0) / limit); } return false; };
+  // 大きい路線網では、利用者の計算が裏で進む(app.calc)。終わるまで割合を出す
+  RA.calcReady = async function (app, each) { let on = !!(app.calc && app.game.calc !== null && app.game.calc !== undefined); if (!on) return; const end = Promise.resolve(app.calc).catch(() => {}).then(() => { on = false; }); while (on) { await Promise.race([end, new Promise((ok) => setTimeout(ok, 100))]); if (on) await each(app.game.calc || 0); } };
   // このゲームの保存を開く。read = 保存の中身を返す関数
   RA.loadSave = async function (app, read) {
     const p = RA.progress('セーブを読み込んでいます', [['保存の中身を読む', 2], ['路線網を組み立て、利用者を計算する', 5], ['地図を描く', 3]]);
-    try { await p.go(0); const g = RA.Game.fromJSON(await read()); p.note(0, `${RA.realStations(g).length}駅・${g.lines.length}路線`); await p.go(1); app.start(g); p.note(1, g.result ? RA.num(g.result.riders) + '人/日' : ''); await p.go(2); await RA.mapReady(app.view, 6000, (v) => p.step(2, v)); await p.go(3); } finally { p.close(); }
+    try { await p.go(0); const g = RA.Game.fromJSON(await read()); p.note(0, `${RA.realStations(g).length}駅・${g.lines.length}路線`); await p.go(1); app.start(g); await RA.calcReady(app, (v) => p.go(1, v, Math.round(v * 100) + '%')); p.note(1, g.result ? RA.num(g.result.riders) + '人/日' : ''); await p.go(2); await RA.mapReady(app.view, 6000, (v) => p.step(2, v)); await p.go(3); } finally { p.close(); }
   };
 })(window.RA = window.RA || {});
