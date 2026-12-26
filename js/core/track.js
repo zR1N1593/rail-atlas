@@ -274,6 +274,9 @@
   // 2つの駅が、連絡通路か同じ駅舎でつながっているか
   RA.joined = (g, a, b, built = false) => (g.links || []).some((x) => (!built || x.built) && ((x.a === a && x.b === b) || (x.a === b && x.b === a))) || (g.halls || []).some((h) => (!built || h.built) && ((s) => s.has(a) && s.has(b))(new Set(RA.hallStations(g, h).map((s) => s.id))));
 
+  // つながっている駅の組すべて。'小さい番号|大きい番号' と、その逆の両方が入る
+  RA.joinedPairs = function (g, built = false) { const out = new Set(), tie = (a, b) => { out.add(a + '|' + b); out.add(b + '|' + a); }; for (const x of g.links || []) if (!built || x.built) tie(x.a, x.b); for (const h of g.halls || []) if (!built || h.built) { const m = RA.hallStations(g, h).map((s) => s.id); m.forEach((a, i) => m.slice(0, i).forEach((b) => tie(a, b))); } return out; };
+
   // --- 平面交差・坂・分岐の一覧(地図の印と、線路の情報に使う)
   RA.edgeCrossings = function (g, keys) { // keys の線路と、ほかの線路の交差。[{ key, t, otherKey, ot, diff, flat, lon, lat }]
     const all = Object.keys(g.edges); if (!all.length) return []; const o = g.stations[0], c = Math.cos(o.lat * Math.PI / 180), KX = 111.32 * c, KY = 110.57, CELL = 0.4, grid = new Map(), S = new Map(), out = [], mine = keys ? new Set(keys) : null;

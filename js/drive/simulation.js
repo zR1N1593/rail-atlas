@@ -13,7 +13,7 @@
       this.leader = leader && timetable && route.stations.length > from + 2 ? new RA.OtherTrain(route, 1, from + 1, timetable.map((t) => (t.dep === null ? 0 : t.dep - 110))) : null;
       const all = diagram ? RA.planTrains(diagram, route) : []; this.diagram = diagram; this.oncoming = all.filter((t) => t.dir < 0);
       // 同じ路線を同じ向きに走る、前と後ろの列車。先行列車を選んだときは、すぐ前の列車のかわりにそれを走らせる
-      const k = route.stations[from].i; this.mates = plan ? all.filter((t) => t.dir > 0 && t.plan !== plan) : []; for (const t of this.mates) t.ahead = t.plan.dep[k] < plan.dep[k]; if (this.leader) this.mates = this.mates.filter((t) => !t.ahead || t.plan.dep[k] < plan.dep[k] - 8);
+      const k = route.stations[from].i + (route.first || 0); this.mates = plan ? all.filter((t) => t.dir > 0 && t.plan !== plan) : []; for (const t of this.mates) t.ahead = t.plan.dep[k] < plan.dep[k]; if (this.leader) this.mates = this.mates.filter((t) => !t.ahead || t.plan.dep[k] < plan.dep[k] - 8);
       const n = diagram || route.plan.segs.some((q) => q.n < 2) ? 0 : route.stations.filter((x) => !x.tail).length - 1; // 時刻表がないとき。単線区間がある路線では出さない
       for (let i = 0; i < n; i += Math.max(1, Math.ceil(n / 5))) this.oncoming.push(new RA.OtherTrain(route, -1, i));
       for (const o of this.oncoming) o.step(0, this.time);

@@ -1,5 +1,8 @@
 (function (RA) {
   RA.clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  // 長い並びでも使える最小・最大(Math.min(...並び) は、十数万個を超えるとエラーになる)
+  RA.least = (a, f = (x) => x) => { let m = Infinity; for (let i = 0; i < a.length; i++) { const v = f(a[i]); if (v < m) m = v; } return m; };
+  RA.most = (a, f = (x) => x) => { let m = -Infinity; for (let i = 0; i < a.length; i++) { const v = f(a[i]); if (v > m) m = v; } return m; };
   RA.smooth = (t) => { t = RA.clamp(t, 0, 1); return t * t * (3 - 2 * t); };
   // 2点間の距離(km)
   RA.dist = (a, b) => {

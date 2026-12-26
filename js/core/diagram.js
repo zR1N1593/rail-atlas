@@ -73,18 +73,28 @@
   const running = (g) => g.lines.filter((l) => (l.builtStops.length > 1 ? l.builtStops : l.stops).length > 1);
 
   // 1日分のダイヤ → { trains: [{ line, dir, no, stops, pass, arr, dep, wait }], dropped, yields: 待避した列車の数, slow: 路線ごとの、前につかえて遅れた平均の分 }
-  RA.makeDiagram = function (g, weekend = false) {
+  function* diagramSteps(g, weekend) {
     const tracks = new Tracks(), list = [], done = []; let dropped = 0;
-    speedOrder(running(g).flatMap((l) => RA.dirsOf(l).map((d) => shape(g, l, d)))).forEach((s, rank) => { for (const t of RA.lineDepartures(s.line, weekend, (s.line.offset || [0, 0])[s.dir > 0 ? 0 : 1])) list.push({ s, t, rank }); });
+    const shapes = []; for (const l of running(g)) { for (const d of RA.dirsOf(l)) shapes.push(shape(g, l, d)); yield; } speedOrder(shapes).forEach((s, rank) => { for (const t of RA.lineDepartures(s.line, weekend, (s.line.offset || [0, 0])[s.dir > 0 ? 0 : 1])) list.push({ s, t, rank }); });
     list.sort((a, b) => a.t - b.t || a.rank - b.rank);
-    for (const { s, t } of list) { const T = place(tracks, s, t, Math.max(4, at(s.line, weekend, t))); if (T) done.push(T); else dropped++; }
+    let nth = 0; for (const { s, t } of list) { if (++nth % 100 === 0) yield; const T = place(tracks, s, t, Math.max(4, at(s.line, weekend, t))); if (T) done.push(T); else dropped++; }
     const no = new Map(), slow = {}, trains = done.sort((a, b) => a.dep[0] - b.dep[0]).map((T) => { const s = T.s, k = s.line.id + '|' + s.dir, c = (no.get(k) || 0) + 1, q = (slow[s.line.id] = slow[s.line.id] || { n: 0, min: 0, at: {} }); no.set(k, c); const stuck = T.wait.reduce((a, w, i) => { if (w && !s.hold[i]) q.at[s.stops[i]] = (q.at[s.stops[i]] || 0) + w; return a + (s.hold[i] ? 0 : w); }, 0); q.n++; q.min += stuck; return { line: s.line.id, dir: s.dir, no: c * 2 - (s.dir > 0 ? 1 : 0), stops: s.stops, pass: s.pass, hold: s.hold, arr: T.arr, dep: T.dep, wait: T.wait }; });
     return { weekend, trains, dropped, yields: done.filter((T) => T.yields).length, slow };
   };
+  RA.makeDiagram = function (g, weekend = false) { const it = diagramSteps(g, weekend); let q; do q = it.next(); while (!q.done); return q.value; };
+  // 画面を止めずに作る。stop() が真になったら、やめて null
+  RA.makeDiagramSlowly = async function (g, weekend, stop) { const it = diagramSteps(g, weekend); for (;;) { const t = performance.now(); let q; do q = it.next(); while (!q.done && performance.now() - t < 40); if (stop()) return null; if (q.done) return q.value; await new Promise((ok) => setTimeout(ok)); } };
   // 今のダイヤ。路線網が変わるまで使い回す
-  RA.diagram = function (g, weekend = RA.isWeekend(g.time)) {
-    if (!g._dia) { g._dia = {}; if (!g._diaOn) { g._diaOn = true; g.events.on('changed', () => { g._dia = null; }); } }
-    const w = weekend && g.lines.some((l) => l.weekend) ? 1 : 0; return g._dia[w] || (g._dia[w] = RA.makeDiagram(g, !!w));
+  const hold = (g) => { if (!g._dia) { g._dia = {}; if (!g._diaOn) { g._diaOn = true; g.events.on('changed', (op) => { if (!RA.looksOnly.has(op)) g._dia = null; }); } } return g._dia; }, dayOf = (g, weekend) => (weekend && g.lines.some((l) => l.weekend) ? 1 : 0);
+  RA.looksOnly = new Set(['styleLine', 'styleGroup', 'renameStation', 'renameStations', 'fare', 'loan']); // ダイヤが変わらない操作
+  RA.isBig = (g) => g.stations.length > 1500; // 計算を分けて進める大きさ
+  RA.diagram = function (g, weekend = RA.isWeekend(g.time)) { const c = hold(g), w = dayOf(g, weekend); return c[w] || (c[w] = RA.makeDiagram(g, !!w)); };
+  // 時刻表ができるまで待つ(大きい路線網では、画面を止めずに作る)
+  RA.diagramWait = async function (g) { const weekend = RA.isWeekend(g.time); for (let n = 0; RA.isBig(g) && n < 5; n++) { const c = hold(g), w = dayOf(g, weekend); if (c[w]) return; const d = await RA.makeDiagramSlowly(g, !!w, () => g._dia !== c || !!c[w]); if (d) c[w] = d; } };
+  // 地図の列車用。大きい路線網では、できるまで null を返し、裏で作り始める
+  RA.diagramReady = function (g, weekend = RA.isWeekend(g.time)) {
+    const c = hold(g), w = dayOf(g, weekend); if (c[w] || !RA.isBig(g)) return RA.diagram(g, weekend);
+    if (!c['run' + w]) { c['run' + w] = true; RA.makeDiagramSlowly(g, !!w, () => g._dia !== c || !!c[w]).then((d) => { if (d) c[w] = d; }); } return null;
   };
   // その時刻に走っている列車 → [{ line, train, seg(停車順の番号), t(0〜1), dir }]。seg は路線の並び順で数える
   RA.trainsAt = function (g, min) {
@@ -159,7 +169,7 @@
   RA.trainTimetable = function (route, train, base, from = 0) { // base: RA.makeTimetable の結果(走れる最短に近い時刻)
     const out = []; let prev = null;
     route.stations.forEach((st, i) => {
-      const k = st.tail ? undefined : st.i, b = base[i]; if (i < from) { out.push(b); return; } if (i === from) { out.push(prev = { arr: null, dep: Math.max(b.dep, Math.round(train.dep[k] * 60)) }); return; }
+      const k = st.tail ? undefined : st.i + (route.first || 0), b = base[i]; if (i < from) { out.push(b); return; } if (i === from) { out.push(prev = { arr: null, dep: Math.max(b.dep, Math.round(train.dep[k] * 60)) }); return; }
       const arr = Math.max(prev.dep + b.arr - base[i - 1].dep, k === undefined ? 0 : Math.floor(train.arr[k] * 12) * 5), stay = b.dep === null ? null : b.dep - b.arr; // 5秒きざみ
       out.push(prev = { arr, dep: stay === null ? null : Math.max(arr + stay, k === undefined ? 0 : Math.floor(train.dep[k] * 12) * 5) });
     });

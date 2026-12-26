@@ -292,7 +292,9 @@
     }
 
     // --- 参照
-    station(id) { return this.stations.find((s) => s.id === id); }
+    station(id) { // 駅が多いと1つずつ探すのは遅いので、番号からの索引を作っておく(一覧が替わったら作り直す)
+      let q = this._at; if (!q || q.list !== this.stations || q.n !== this.stations.length) { q = this._at = { list: this.stations, n: this.stations.length, map: new Map() }; for (const s of this.stations) if (!q.map.has(s.id)) q.map.set(s.id, s); } return q.map.get(id);
+    }
     line(id) { return this.lines.find((l) => l.id === id); }
     locked(x) { return x.built && this.mode === "normal"; } // 経営ありでは、開業後の線形は変えられない
     edgeVia(a, b, mode) { const e = this.edges[RA.edgeKey(a, b, mode)], v = (e && e.via) || []; return a < b ? v : [...v].reverse(); }

@@ -18,12 +18,13 @@
       setInterval(() => { if (this.game && !this.drive.running) this.panels.render(); }, 1000);
       setInterval(() => { if (document.hidden && this.drive.running && this.drive.wait) this.drive.frame(0); }, 1000); // 別のタブを見ている間も、運転前の読み込みは進める
       let last = performance.now();
-      const frame = (now) => {
+      // どこかでエラーが起きても、次のコマは必ず続ける(止まると、運転前の読み込みも進まなくなる)
+      const frame = (now) => { requestAnimationFrame(frame); try { step(now); } catch (e) { if (this._told !== e.message) { this._told = e.message; console.error(e); } } };
+      const step = (now) => {
         const dt = Math.min(0.1, (now - last) / 1000); last = now;
-        if (this.drive.running) { this.drive.frame(dt); return requestAnimationFrame(frame); } // 運転中は地図側を止める
+        if (this.drive.running) return this.drive.frame(dt); // 運転中は地図側を止める
         if (this.game) { RA.advance(this.game, dt * RA.balance.speeds[this.speed]); this.hud.tick(); }
         this.trains.draw(this.game);
-        requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
       const demo = new URLSearchParams(location.search).get('demo'); // 確認用: ?demo=tokyo で路線つきで開始
@@ -32,13 +33,13 @@
     start(game) {
       this.demand = new RA.Demand(game.city);
       this.game = game; this.selection = null; this.speed = 1;
-      game.events.on('changed', () => this._changed());
+      game.events.on('changed', (op) => this._changed(op));
       game.events.on('notice', (t) => this.toast(t));
       game.events.on('day', () => { this.save(false); });
       document.getElementById('start').hidden = true;
       document.getElementById('game').hidden = false;
       this.view.map.jumpTo({ center: [game.city.lon, game.city.lat], zoom: game.city.zoom });
-      this.tools.set('select');
+      this.view._stay = true; this.tools.set('select'); this.view._stay = false; // 描き直しは、次の1回にまとめる
       this._changed();
     }
     exit() {
@@ -56,9 +57,14 @@
     }
     construct() { if (this.do('construct')) this.toast('開業しました'); }
     history(dir) { const t = this.tools; if (dir === 'undo' && t.tool === 'track' && t.pieces.length) return t.back(); t.cancel(); this.game[dir](); }
-    _changed() {
+    // 旅客の計算。大きい路線網では画面を止めずに進め、終わるまでは前の結果を使う。calc = 終わったら解決する約束, g.calc = 進み具合(0〜1。計算中でなければ null)
+    _calculate(op) {
+      const g = this.game; if (g.result && !g.calc && RA.looksOnly.has(op) && op !== 'fare') return; const my = this._calcNo = (this._calcNo || 0) + 1; if (!RA.isBig(g)) { g.calc = null; g.result = RA.assign(g, this.demand); this.calc = Promise.resolve(); return; }
+      g.calc = 0.001; const stop = () => my !== this._calcNo || this.game !== g; this.calc = new Promise((ok) => setTimeout(ok, 30)).then(() => RA.assignSlowly(g, this.demand, stop, (v) => { g.calc = v; })).then((r) => { if (!r) return stop() && this.game === g ? this.calc : undefined; g.result = r; g.calc = null; this.hud.render(); this.panels.render(); this.inspector.render(); });
+    }
+    _changed(op) {
       const g = this.game;
-      g.result = RA.assign(g, this.demand);
+      this._calculate(op);
       const s = this.selection;
       if (s && s.type === 'tracks') { s.keys = s.keys.filter((k) => g.edges[k]); s.stations = s.stations.filter((x) => g.station(x)); if (s.rails) for (const k in s.rails) { const n = g.edges[k] ? RA.railCount(g.edges[k]) : 0; s.rails[k] = s.rails[k].filter((i) => i < n); if (!s.rails[k].length) delete s.rails[k]; } if (!s.keys.length && !s.stations.length) this.selection = null; }
       else if (s && !(s.type === 'line' ? g.line(s.id) : s.type === 'hall' ? g.halls.some((h) => h.id === s.id) : s.type === 'group' ? g.groups.some((q) => q.id === s.id) : g.station(s.id))) this.selection = null; if (this.tools && ['stops', 'via'].includes(this.tools.tool) && !g.line(this.tools.lineId)) this.tools.set('select');

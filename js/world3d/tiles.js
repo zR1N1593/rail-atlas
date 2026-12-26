@@ -76,7 +76,9 @@
         polys.push({ rings, x0: Math.min(...all.map((q) => q.x)), x1: Math.max(...all.map((q) => q.x)), z0: Math.min(...all.map((q) => q.z)), z1: Math.max(...all.map((q) => q.z)) });
       }
     }));
-    return (x, z) => polys.some((p) => {
+    // 1km四方のマス目ごとに、かかる水面を覚えておく
+    const C = 1000, T = 4000003, cell = new Map(); for (const p of polys) for (let i = Math.floor(p.x0 / C); i <= Math.floor(p.x1 / C); i++) for (let j = Math.floor(p.z0 / C); j <= Math.floor(p.z1 / C); j++) { const k = i * T + j; if (!cell.has(k)) cell.set(k, []); cell.get(k).push(p); }
+    return (x, z) => (cell.get(Math.floor(x / C) * T + Math.floor(z / C)) || []).some((p) => {
       if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1) return false;
       let inside = false;
       for (const r of p.rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i].z > z !== r[j].z > z && x < (r[j].x - r[i].x) * (z - r[i].z) / (r[j].z - r[i].z) + r[i].x) inside = !inside;

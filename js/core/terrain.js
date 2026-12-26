@@ -37,18 +37,18 @@
         if (onProgress) onProgress(++done, want.size);
       }));
       this.failed = ok < want.size;
-      this._removeBuildings(FINE, 3); this._removeBuildings(COARSE, 2);
+      let t = performance.now(); for (const z of [[FINE, 3], [COARSE, 2]]) for (const _ of this._removeBuildings(...z)) if (performance.now() - t > 40) { await new Promise((next) => setTimeout(next)); t = performance.now(); } // 長い路線では時間がかかるので、画面を止めずに進める
       return this;
     }
     // 標高データにはビルの高さが混じる。幅200m弱までの盛り上がりを削った面(最小値→最大値フィルター)を作り、
     // 平らな土地ではその面を、山の斜面では元の値を使う。
-    _removeBuildings(zoom, R) {
+    *_removeBuildings(zoom, R) {
       const px = 40075016 * Math.cos(this.proj.toLonLat({ x: 0, z: 0 })[1] * Math.PI / 180) / 2 ** zoom / 256; // 1画素の幅(m)
       const src = this.tiles[zoom], out = new Map(), P = 8, W = 256 + P * 2;
-      const filter = (a, pick) => {
+      const filter = (a, low) => {
         for (const [d, e] of [[1, W], [W, 1]]) {
           const b = new Float32Array(a.length);
-          for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { let v = a[j * e + i * d]; for (let k = Math.max(0, i - R); k <= Math.min(W - 1, i + R); k++) v = pick(v, a[j * e + k * d]); b[j * e + i * d] = v; }
+          for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { let v = a[j * e + i * d]; const k1 = Math.min(W - 1, i + R); for (let k = Math.max(0, i - R); k <= k1; k++) { const q = a[j * e + k * d]; if (low ? q < v : q > v) v = q; } b[j * e + i * d] = v; }
           a = b;
         }
         return a;
@@ -59,12 +59,12 @@
           const gi = i - P, gj = j - P, n = src.get((tx0 + (gi >> 8)) * 65536 + ty0 + (gj >> 8));
           a[j * W + i] = n ? n[(gj & 255) * 256 + (gi & 255)] : t[RA.clamp(gj, 0, 255) * 256 + RA.clamp(gi, 0, 255)];
         }
-        const o = filter(filter(a, Math.min), Math.max), h = new Float32Array(65536);
+        const o = filter(filter(a, true), false), h = new Float32Array(65536);
         for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
           const k = (j + P) * W + i + P, slope = Math.hypot(o[k + 4] - o[k - 4], o[k + 4 * W] - o[k - 4 * W]) / (8 * px), w = RA.clamp((slope - 0.06) / 0.1, 0, 1);
           h[j * 256 + i] = o[k] + (a[k] - o[k]) * w;
         }
-        out.set(key, h);
+        out.set(key, h); yield;
       }
       this.tiles[zoom] = out;
     }

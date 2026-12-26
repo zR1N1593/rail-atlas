@@ -33,7 +33,7 @@
     }
     set(key, done, total) {
       const v = total ? RA.clamp(done / total, 0, 1) : 1, li = this.el.querySelector(`[data-i=${key}]`); this.part[key] = Math.max(this.part[key] || 0, v);
-      li.className = done >= total ? 'ok' : 'on'; li.querySelector('u').style.width = (done >= total ? 1 : this.part[key]) * 100 + '%'; li.querySelector('em').textContent = done >= total ? '完了' : `${done} / ${total}`;
+      li.className = done >= total ? 'ok' : 'on'; li.querySelector('u').style.width = (done >= total ? 1 : this.part[key]) * 100 + '%'; li.querySelector('em').textContent = done >= total ? '完了' : `${Math.floor(done)} / ${total}`;
       this.line.set(ITEMS.reduce((a, [k, , w]) => a + (this.part[k] || 0) * w, 0) / 100); this.el.querySelector('.ld-num b').textContent = Math.floor(this.line.p * 100);
       const now = ITEMS.find(([k]) => (this.part[k] || 0) < 1); this.el.querySelector('.ld-now').textContent = now ? now[1] + 'を読み込んでいます' : '出発します';
     }

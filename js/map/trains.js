@@ -8,7 +8,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       if (!game || !game.result || view.map.getZoom() < 8.5) return;
-      const px = {};
+      if (!RA.diagramReady(game)) return; const px = {};
       const pathOf = (key) => { // 画面上の線路(折れ線)と累積長
         if (px[key] !== undefined) return px[key];
         const c = view.paths[key]; if (!c) return (px[key] = null);
@@ -24,7 +24,7 @@
         for (const p of now.get(l.id) || []) {
           let a = l.builtStops[p.seg], b = l.builtStops[p.seg + 1], t = p.t;
           const key = l.id + ":" + Math.min(a, b) + "|" + Math.max(a, b), path = pathOf(key);
-          if (!path) continue;
+          if (!path || path.p.length < 2) continue; // 2つの駅が同じ場所にあると、線の長さがない
           const up = p.dir > 0, x0 = a, y0 = b; if (a > b) { [a, b] = [b, a]; t = 1 - t; } const rail = RA.railShift(view, game, l, up ? x0 : y0, up ? y0 : x0, !up, t), off = rail === null ? view.offsets[key] || 0 : rail;
           const d = t * path.cum[path.cum.length - 1]; let i = 1; while (i < path.cum.length - 1 && path.cum[i] < d) i++;
           const A = path.p[i - 1], B = path.p[i], k = (d - path.cum[i - 1]) / (path.cum[i] - path.cum[i - 1] || 1), ang = Math.atan2(B.y - A.y, B.x - A.x);

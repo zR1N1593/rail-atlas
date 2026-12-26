@@ -38,7 +38,7 @@
     render() {
       const { game: g, tools: t, view } = this.app, r = g.result;
       $('h-profit').textContent = RA.money(r ? r.profit : 0); $('h-profit').className = r && r.profit < 0 ? 'bad' : '';
-      $('h-riders').textContent = RA.num(r ? r.riders : 0);
+      $('h-riders').textContent = g.calc ? '計算中…' : RA.num(r ? r.riders : 0);
       $('speed').innerHTML = LABEL.map((l, i) => `<button data-speed="${i}" class="${i === this.app.speed ? 'on' : ''}">${l}</button>`).join('');
       document.querySelector('[data-a=undo]').disabled = !g.undoStack.length;
       document.querySelector('[data-a=redo]').disabled = !g.redoStack.length;

@@ -60,18 +60,23 @@
     }
     hidden(game, l) { const H = this.hide; return H.lines.has(l.id) || (l.group && H.groups.has(l.group)) || H.modes.has(l.mode); }
     render(game, selection) {
+      if (this._stay) return;
       const sel = selection || {}, lines = [], vias = [];
       this.offsets = {}; this.paths = {};
+      // 線路の形は、変わった路線だけを計算し直す。並びの計算も、形が前と同じなら前の結果を使う
+      const old = this._forms || new Map(), forms = this._forms = new Map(), coordsOf = (l, stops, half) => {
+        const key = l.mode + half + stops.map((id, i) => { const s = game.station(id), e = i ? game.edges[RA.edgeKey(stops[i - 1], id, l.mode)] : null; return [id, s.lon, s.lat, s.dir === undefined ? '' : s.dir, s.free ? 1 : 0, s.node ? 1 : 0, e ? (e.via || []).join() + '/' + (e.rad || []).join() : ''].join(); }).join(';');
+        let q = forms.get(key) || old.get(key); if (!q) { const al = RA.alignment(game, stops, l.mode, half); q = { al, list: [] }; } forms.set(key, q); return q;
+      };
       for (const l of game.lines) {
         if (game.stations.length && this.hidden(game, l)) continue; const built = new Set(this._pairs(l.builtStops)), width0 = RA.modes[l.mode].width, half = l.cars * RA.vehicles[l.mode].carLength / 2 + 10, selected = sel.type === 'line' && sel.id === l.id;
         for (const stops of [l.stops, l.builtStops]) {
           if (stops.length < 2) continue;
-          const al = RA.alignment(game, stops, l.mode, half);
+          const form = coordsOf(l, stops, half), al = form.al;
           this._pairs(stops).forEach((k, i) => {
             const id = l.id + ':' + k;
             if (this.paths[id]) return; if (this.hide.levels.size && this.hide.levels.has(Math.round(RA.mainLevel(game.edges[k + '|' + l.mode])))) return;
-            let coords = al.pts.slice(al.stationIndex[i], al.stationIndex[i + 1] + 1).map(al.proj.toLonLat);
-            if (stops[i] > stops[i + 1]) coords = coords.reverse(); // 向きをそろえる(駅IDの小さい側から)
+            let coords = form.list[i]; if (!coords) { coords = al.pts.slice(al.stationIndex[i], al.stationIndex[i + 1] + 1).map(al.proj.toLonLat); if (stops[i] > stops[i + 1]) coords.reverse(); form.list[i] = coords; } // 向きをそろえる(駅IDの小さい側から)
             const width = width0 + Math.max(0, ((game.edges[k + '|' + l.mode] || {}).tracks || 2) - 2) * 0.9; // 本数が多い線路は太く
             
             this.paths[id] = coords;
@@ -84,26 +89,30 @@
       this.map.getSource('lines').setData(fc(lines));
       this.map.getSource('vias').setData(fc(vias));
       RA.renderEdit(this, game, sel); const picked = new Set(sel.type === 'tracks' ? sel.stations : []);
+      const count = new Map(); for (const l of game.lines) for (const id of new Set(l.stops)) count.set(id, (count.get(id) || 0) + 1);
       this.map.getSource('stations').setData(fc(game.stations.filter((s) => !s.node).map((s) => point(s, {
         id: s.id, name: s.name, built: s.built, selected: (sel.type === 'station' && sel.id === s.id) || picked.has(s.id),
-        n: Math.min(3, Math.max(0, game.lines.filter((l) => l.stops.includes(s.id)).length - 1)),
+        n: Math.min(3, Math.max(0, (count.get(s.id) || 0) - 1)),
       }))));
     }
     // 同じ線路を通る路線は横に並べる。停車駅が違う路線どうし(快速と各駅停車など)も、線の位置で見つける
     _sideBySide(game, feats) {
-      const o = game.stations[0]; if (!o) return; const kx = 111320 * Math.cos(o.lat * Math.PI / 180), ky = 110570, C = 40, grid = new Map(), rank = new Map(game.lines.map((l, i) => [l.id, i]));
+      const o = game.stations[0]; if (!o) return; const was = this._beside; // 線の形と路線の順番が前と同じなら、並びも同じ
+      if (was && was.list.length === feats.length && feats.every((f, i) => was.list[i][0] === f.geometry.coordinates && was.list[i][1] === f.properties.id)) { feats.forEach((f, i) => { f.properties.offset = this.offsets[f.properties.id + ':' + f.properties.edge.split('|').slice(0, 2).join('|')] = was.list[i][2]; }); return; }
+      const kx = 111320 * Math.cos(o.lat * Math.PI / 180), ky = 110570, C = 40, grid = new Map(), rank = new Map(game.lines.map((l, i) => [l.id, i]));
       const walk = (coords, step, fn) => { let left = step / 2; for (let i = 1; i < coords.length; i++) { const ax = (coords[i - 1][0] - o.lon) * kx, ay = (coords[i - 1][1] - o.lat) * ky, dx = (coords[i][0] - o.lon) * kx - ax, dy = (coords[i][1] - o.lat) * ky - ay, L = Math.hypot(dx, dy); if (!L) continue; for (; left <= L; left += step) fn(ax + dx * left / L, ay + dy * left / L, dx / L, dy / L); left -= L; } };
-      for (const f of feats) walk(f.geometry.coordinates, 25, (x, y, dx, dy) => { const k = Math.floor(x / C) + ',' + Math.floor(y / C); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, y, dx, dy, f.properties.id]); });
+      for (const f of feats) walk(f.geometry.coordinates, 25, (x, y, dx, dy) => { const k = Math.floor(x / C) * 1000003 + Math.floor(y / C); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, y, dx, dy, f.properties.id]); });
       for (const f of feats) {
         const me = f.properties.id, seen = new Map(); let n = 0;
         walk(f.geometry.coordinates, 120, (x, y, dx, dy) => {
           n++; const hit = new Map(), a = Math.floor(x / C), b = Math.floor(y / C);
-          for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const q of grid.get(i + ',' + j) || []) { const dot = dx * q[2] + dy * q[3]; if (q[4] !== me && Math.abs(dot) > 0.94 && Math.hypot(q[0] - x, q[1] - y) < 20) hit.set(q[4], Math.sign(dot)); }
+          for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) { const cell = grid.get(i * 1000003 + j); if (cell) for (const q of cell) { const u = q[0] - x, w = q[1] - y; if (q[4] === me || u * u + w * w >= 400) continue; const dot = dx * q[2] + dy * q[3]; if (dot > 0.94 || dot < -0.94) hit.set(q[4], Math.sign(dot)); } }
           for (const [id, s] of hit) { const v = seen.get(id) || [0, 0]; v[0]++; v[1] += s; seen.set(id, v); }
         });
         const all = [me, ...[...seen].filter(([, v]) => v[0] >= n * 0.6).map(([id]) => id)].sort((a, b) => rank.get(a) - rank.get(b)), first = seen.get(all[0]);
         f.properties.offset = this.offsets[me + ':' + f.properties.edge.split('|').slice(0, 2).join('|')] = (all.indexOf(me) - (all.length - 1) / 2) * 6 * (all[0] === me || !first || first[1] >= 0 ? 1 : -1); // 左右は、最初の路線の向きにそろえる
       }
+      this._beside = { list: feats.map((f) => [f.geometry.coordinates, f.properties.id, f.properties.offset]) };
     }
     _pairs(stops) { return stops.slice(1).map((s, i) => Math.min(s, stops[i]) + '|' + Math.max(s, stops[i])); }
     draft(points) {

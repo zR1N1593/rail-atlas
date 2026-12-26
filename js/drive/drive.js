@@ -5,8 +5,8 @@
   RA.Drive = class {
     constructor(app) { this.app = app; this.el = document.getElementById('drive'); this.running = false; }
 
-    ask(line) { // 出発前の設定
-      const g = this.app.game, name = (id) => RA.esc(g.station(id).name), a = name(line.stops[0]), b = name(line.stops[line.stops.length - 1]);
+    async ask(line) { // 出発前の設定
+      if (RA.isBig(this.app.game)) { if (this.asking) return; this.asking = true; this.app.toast('時刻表を準備しています…'); try { await RA.diagramWait(this.app.game); } finally { this.asking = false; } if (!this.app.game || this.running) return; line = this.app.game.line(line.id); if (!line) return; } const g = this.app.game, name = (id) => RA.esc(g.station(id).name), a = name(line.stops[0]), b = name(line.stops[line.stops.length - 1]);
       const d = this.dialog = document.createElement('dialog');
       const opt = (n, list) => `<div class="row">${list.map(([v, t], i) => `<label class="opt"><input type="radio" name="${n}" value="${v}" ${i ? '' : 'checked'}>${t}</label>`).join('')}</div>`;
       d.innerHTML = `<form method="dialog"><h2><i class="swatch" style="background:${line.color}"></i>${RA.esc(line.name)}を運転</h2>
@@ -32,26 +32,27 @@
       fill(); list(); d.querySelectorAll('[name=dir]').forEach((x) => x.addEventListener('change', () => { fill(); list(); })); from.addEventListener('change', list); pick.addEventListener('change', () => { aim = trains[+pick.value].dep[stopAt]; sky(); });
       d.querySelector(`[name=range][value="${RA.ranges.indexOf(RA.range)}"]`).checked = true;
       document.body.append(d); d.showModal();
-      const legend = d.querySelector("#q-legend"), map = new RA.LineProgress(d.querySelector("#q-load"), g, line, false);
-      RA.prepareRoute(g, line, false, (a, b) => { map.set(a / b); legend.textContent = "地形を読み込んでいます… " + Math.round(a / b * 100) + "%(" + a + "/" + b + ")"; }).then((r) => { if (!d.open) return; d.querySelector("#q-load").remove(); d.querySelector("#q-profile").hidden = false; RA.drawProfile(d.querySelector("#q-profile"), r); legend.innerHTML = RA.profileLegend(r); }).catch((e) => { console.error(e); legend.textContent = "地形を読み込めませんでした"; });
+      const legend = d.querySelector("#q-legend"), map = new RA.LineProgress(d.querySelector("#q-load"), g, RA.cutLine(g, line, false).line, false);
+      const part = RA.cutLine(g, line, false); if (part.cut) d.querySelector('#q-from').insertAdjacentHTML('afterend', '<p class="sub">とても長い路線なので、出発する駅から約250km先の停車駅までを運転します。</p>');
+      RA.prepareRoute(g, part.line, false, (a, b) => { map.set(a / b); legend.textContent = "地形を読み込んでいます… " + Math.round(a / b * 100) + "%(" + a + "/" + b + ")"; }).then((r) => { if (!d.open) return; d.querySelector("#q-load").remove(); d.querySelector("#q-profile").hidden = false; RA.drawProfile(d.querySelector("#q-profile"), r); legend.innerHTML = RA.profileLegend(r); }).catch((e) => { console.error(e); legend.textContent = "地形を読み込めませんでした"; });
       d.addEventListener('close', () => { if (d.returnValue === 'go') { const f = Object.fromEntries(new FormData(d.querySelector('form'))); RA.setRange(+f.range); this.start(line, { reverse: f.dir === '1', from: +f.from, time: f.time, weather: f.weather, leader: !!f.leader, auto: !!f.auto, train: trains[+f.train] || null }); } d.remove(); });
     }
 
     async start(line, o) {
       if (this.loading) return; this.loading = true;
       this.args = [line, o];
-      const list = RA.departures(line, o.reverse), dep = list[o.from] || list[0], from = dep.from; line = dep.line;
+      const list = RA.departures(line, o.reverse), dep = list[o.from] || list[0], whole = dep.line, cutting = RA.cutLine(this.app.game, whole, o.reverse, dep.i), from = cutting.line === whole ? dep.from : 0; line = cutting.line; // とても長い路線は、出発する駅から先の一部だけを用意する
       let cancelled = false; const wait = new RA.LoadingScreen(this.app.game, line, o.reverse, { onSkip: () => this.depart(), onCancel: () => { cancelled = true; this.loading = false; if (this.running) this.stop(); else wait.close(); } });
       let route; try { route = await RA.prepareRoute(this.app.game, line, o.reverse, (a, b) => wait.set('terrain', a, b), (a, b) => wait.set('route', a, b)); }
       catch (e) { console.error(e); wait.close(); if (!cancelled) this.app.toast('路線を読み込めませんでした。通信を確かめて、もう一度お試しください'); return; } finally { if (!cancelled) this.loading = false; }
-      if (cancelled) return; wait.note('3Dの画面を組み立てています'); await new Promise((ok) => setTimeout(ok, 40)); if (cancelled) return; this.wait = wait;
-      try { this._open(line, o, route, from); } catch (e) { // 組み立てられなければ、止まったままにせず地図へ戻す
+      if (RA.isBig(this.app.game)) { wait.note('時刻表を準備しています'); await RA.diagramWait(this.app.game); } if (cancelled) return; wait.note('3Dの画面を組み立てています'); await new Promise((ok) => setTimeout(ok, 40)); if (cancelled) return; this.wait = wait;
+      route.first = cutting.first; try { this._open(line, o, route, from, whole); } catch (e) { // 組み立てられなければ、止まったままにせず地図へ戻す
         console.error(e); wait.close(); this.wait = null; this.running = false; try { if (this.view) this.view.dispose(); } catch (x) { /* 途中までしかできていない */ } this.view = null; this.el.hidden = true; this.el.innerHTML = ''; document.getElementById('game').hidden = false; if (this._key) window.removeEventListener('keydown', this._key, true); if (this._up) window.removeEventListener('keyup', this._up);
         this.app.toast((/WebGL/i.test(e.message) ? '3Dを表示できません。ブラウザの「ハードウェア アクセラレーション」を有効にしてください' : '運転を始められませんでした: ' + e.message)); }
     }
-    _open(line, o, route, from) {
+    _open(line, o, route, from, whole) {
       // 時刻表の列車を運転する。指定がなければ、その時間帯で次に出る列車
-      const k = route.stations[from].i, plan = o.train || RA.nextTrain(this.app.game, line, o.reverse, HOURS[o.time] * 60, k), start = plan ? Math.max(0, Math.round(plan.dep[k] * 60) - 30) : HOURS[o.time] * 3600, base = RA.makeTimetable(route, start, from);
+      const k = route.stations[from].i + route.first, plan = o.train || RA.nextTrain(this.app.game, whole, o.reverse, HOURS[o.time] * 60, k), start = plan ? Math.max(0, Math.round(plan.dep[k] * 60) - 30) : HOURS[o.time] * 3600, base = RA.makeTimetable(route, start, from);
       const G = this.app.game, off = !!o.train && RA.diagram(G, true).trains.includes(o.train), sim = this.sim = new RA.Simulation(route, { start, weather: o.weather, leader: o.leader, from, plan, diagram: RA.driveDiagram(G, off || RA.isWeekend(G.time)), /* 他の列車も、選んだ列車と同じ日のダイヤで走らせる */ timetable: plan ? RA.trainTimetable(route, plan, base, from) : base });
       sim.autopilot.enabled = o.auto;
       this.el.hidden = false; document.getElementById('game').hidden = true;

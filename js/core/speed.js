@@ -47,7 +47,7 @@
   RA.lineSpeeds = function (game, line, stops = line.stops) {
     const spec = RA.specOf(line), E = stops.slice(1).map((id, i) => ({ edge: game.edges[RA.edgeKey(stops[i], id, line.mode)], along: stops[i] < id, cap: RA.railVmax ? RA.railVmax(game, line, stops[i], id) : undefined })), pass = new Set(line.pass || []);
     const key = [line.mode, line.cars, spec.startAccel, spec.serviceBrake, spec.maxKmh, stops.map((id) => { const s = game.station(id); return s.lon + ',' + s.lat + (pass.has(id) ? 'p' : ''); }).join(';'), E.map(({ edge: e, along, cap }) => (e ? [e.vmax || '', cap || '', along ? 1 : 0, (e.via || []).join(), (e.rad || []).join()].join('/') : '')).join(';')].join('|');
-    let all = memo.get(game); if (!all) memo.set(game, all = new Map()); if (all.has(key)) return all.get(key); if (all.size > 400) all.clear();
+    let all = memo.get(game); if (!all) memo.set(game, all = new Map()); if (all.has(key)) return all.get(key); if (all.size > 6000) all.clear();
     const len = line.cars * spec.carLength, al = RA.alignment(game, stops, line.mode, len / 2 + 10), zones = RA.curveZones(al.curves, spec), sections = RA.sectionSpeeds(al, zones, spec, E), at = [0];
     // 終着駅の手前は、信号(減速・注意)でも速度が落ちる。信号の間隔は route.js の _signals と同じ
     let before = sections.length - 1; while (before > 0 && pass.has(stops[before])) before--; const S = al.stationS, home = S[S.length - 1] - len / 2 - 160, start = S[before] + len / 2 + 15, gap = home - start, step = gap > 200 ? gap / Math.max(1, Math.round(gap / spec.block)) : Infinity;
