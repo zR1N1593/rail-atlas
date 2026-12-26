@@ -1,8 +1,9 @@
 // PLATEAU の建物を、線路に沿って列車の前方から順に先読みする。どの地域にデータがあるかは js/data/plateau.js。
 // 描画と、OpenStreetMap の建物との使い分けは city.js が行う。
 (function (RA) {
-  const API = 'https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/', BASE = 350, PARALLEL = 8, KX = 111320, KZ = 110570;
+  const API = 'https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/', BASE = 350, WIDE = 1500, PARALLEL = 8, KX = 111320, KZ = 110570;
   const BUDGET = 700e6; // 写真と形に使うメモリーの目安。超えたら先読みを止め、通り過ぎた遠いものから捨てる
+  // 線路から BASE(m)以内を先に読み、出発前に待つのもここまで。その外は、列車の WIDE(m)先までを、手が空いたときに小さい写真で読む
   const TRIES = 6; // 読めないタイルをあきらめるまでの回数
   const gap = (t, q) => Math.hypot(Math.max(t.x0 - q.x, 0, q.x - t.x1), Math.max(t.z0 - q.z, 0, q.z - t.z1));
   RA.PlateauSource = class {
@@ -27,7 +28,7 @@
     decode(url, transform, size = 2048) { return new Promise((ok) => { const id = this.next++, i = id % 3; this.jobs.set(id, { ok, i }); this.workers[i].postMessage({ id, url, transform, photos: this.photos, bc1: this.bc1 ? size : 0, proj: this.origin }); }); }
     // 自治体1つ分のタイル一覧(末端=一番細かいものだけ)
     async list(slug) {
-      if (this.photos && slug.includes('-lod2-notexture-')) { try { const l = await this.list(slug.replace('-notexture-', '-texture-')); if (l.length) return l; } catch (e) { /* 写真つきがない地域 */ } }
+      if (this.photos && slug.includes('-lod2-notexture-')) { try { const l = await this.list(slug.replace('-notexture-', '-texture-')); if (l.length) return l; } catch (e) { if (!/^HTTP 4/.test(e.message) && (this.retry[slug] || 0) < 3) throw e; /* 通信の失敗なら読み直す。写真つきがない地域は、写真なしを使う */ } }
       const out = [], json = async (u) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
       const mul = (a, b) => { if (!a) return b; if (!b) return a; const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
       const walk = async (n, url, m) => {
@@ -63,14 +64,14 @@
       const LOAD = RA.range.plateau, DROP = Math.max(LOAD + 450, keep), want = [], past = [];
       for (const l of this.areas.values()) for (const t of l) {
         const idle = t.state === 'idle', ready = t.state === 'ready'; if ((!idle && !ready) || (idle && t.off >= LOAD)) continue;
-        let near = Infinity, cost = Infinity; for (let i = 0; i < points.length; i++) { const d = gap(t, points[i]); if (d < near) near = d; if (d < LOAD && d + i * step * 0.4 < cost) cost = d + i * step * 0.4; }
-        if (idle) { if (cost < Infinity) want.push([cost, t]); }
+        let near = Infinity, cost = Infinity; for (let i = 0; i < points.length; i++) { const d = gap(t, points[i]); if (d < near) near = d; if (d < LOAD && (t.off < BASE || i * step <= WIDE) && d + i * step * 0.4 < cost) cost = d + i * step * 0.4; }
+        if (idle) { if (cost < Infinity) want.push([t.off < BASE ? cost : cost + 5000, t]); }
         else if (near > DROP) this._drop(t);
         else if (near > LOAD + 450) past.push([near, t]);
       }
       if (this.bytes > BUDGET) { past.sort((a, b) => b[0] - a[0]); for (const [, t] of past) { if (this.bytes <= BUDGET * 0.9) break; this._drop(t); } }
       want.sort((a, b) => a[0] - b[0]);
-      for (const [cost, t] of want) { if (this.busy >= PARALLEL || (this.bytes > BUDGET && cost > LOAD)) break; this._load(t); }
+      for (const [cost, t] of want) { if (this.busy >= PARALLEL || (this.bytes > BUDGET && cost > BASE) || (t.off >= BASE && this.bytes > BUDGET * 0.7)) break; /* 残りの3割は線路際のために空けておく */ this._load(t); }
     }
     _drop(t) { t.state = 'idle'; this.bytes -= t.bytes || 0; t.bytes = 0; this.onDrop(t); }
     _load(t) {

@@ -28,7 +28,7 @@
       const a = dv.getUint32(12, true), off = 28 + a + dv.getUint32(16, true) + dv.getUint32(20, true) + dv.getUint32(24, true), end = dv.getUint32(8, true);
       if (a > 990) return { buf: (await get()).buf };
       const ft = a ? JSON.parse(new TextDecoder().decode(new Uint8Array(head.buf, 28, a))) : {}, center = Array.isArray(ft.RTC_CENTER) ? ft.RTC_CENTER : null;
-      if (end - off > (photos ? 4e6 : 6e5)) { // 写真が大きすぎる、または不要: 写真より前(形状)だけを読む
+      if (end - off > (photos ? 24e6 : 6e5)) { // 写真が大きすぎる、または不要: 写真より前(形状)だけを読む
         const h = await get(off + '-' + (off + 65535)), d = new DataView(h.buf), jl = d.getUint32(12, true);
         if (h.part && 20 + jl <= h.buf.byteLength) {
           const g = JSON.parse(new TextDecoder().decode(new Uint8Array(h.buf, 20, jl))), views = new Set((g.images || []).map((i) => i.bufferView)); let need = 0;
@@ -91,18 +91,18 @@
         for (let k = 0; k < a.count; k++) for (let c = 0; c < n; c++) out[k * n + c] = src[get](off + k * stride + c * C.BYTES_PER_ELEMENT, true);
         return out;
       };
-      // 使う写真は1タイルにつき1枚(配信データはそうなっている)
-      let image = -1; const photoOf = (p) => {
-        const m = p.material === undefined ? null : g.materials[p.material], t = m && m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture; if (!photos || !t || p.attributes.TEXCOORD_0 === undefined) return false;
+      // 写真はふつう1タイルに1枚。まれに2枚以上あるので、あとで1枚に並べる
+      const images = []; const photoOf = (p) => {
+        const m = p.material === undefined ? null : g.materials[p.material], t = m && m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture; if (!photos || !t || p.attributes.TEXCOORD_0 === undefined) return -1;
         const x = g.textures[t.index], i = x.extensions && x.extensions.EXT_texture_webp ? x.extensions.EXT_texture_webp.source : x.source, im = g.images && g.images[i];
-        if (!im || im.bufferView === undefined || !/webp|jpeg|png/.test(im.mimeType || '')) return false;
-        const v = g.bufferViews[im.bufferView]; if (bin + (v.byteOffset || 0) + v.byteLength > buf.byteLength) return false; // 大きすぎて写真を省いたタイル
-        if (image < 0) image = i; return image === i;
+        if (!im || im.bufferView === undefined || !/webp|jpeg|png/.test(im.mimeType || '')) return -1;
+        const v = g.bufferViews[im.bufferView]; if (bin + (v.byteOffset || 0) + v.byteLength > buf.byteLength) return -1; // 大きすぎて写真を省いたタイル
+        if (!images.includes(i)) images.push(i); return images.indexOf(i);
       };
       const parts = [];
       const prim = async (p, m) => {
         if (p.mode !== undefined && p.mode !== 4) return;
-        const idName = ['_BATCHID', '_FEATURE_ID_0'].find((k) => p.attributes[k] !== undefined), dx = p.extensions && p.extensions.KHR_draco_mesh_compression; let pos, ids = null, idx = null, uvs = null; const photo = photoOf(p);
+        const idName = ['_BATCHID', '_FEATURE_ID_0'].find((k) => p.attributes[k] !== undefined), dx = p.extensions && p.extensions.KHR_draco_mesh_compression; let pos, ids = null, idx = null, uvs = null; const sheet = photoOf(p), photo = sheet >= 0;
         if (dx) {
           const M = await draco, v = g.bufferViews[dx.bufferView], data = new Int8Array(buf, bin + (v.byteOffset || 0), v.byteLength), d = new M.Decoder(), mesh = new M.Mesh(), st = d.DecodeArrayToMesh(data, data.length, mesh);
           if (!st.ok()) throw new Error('Draco の復号に失敗');
@@ -112,13 +112,14 @@
           for (let i = 0; i < f; i++) { d.GetFaceFromMesh(mesh, i, a); idx[i * 3] = a.GetValue(0); idx[i * 3 + 1] = a.GetValue(1); idx[i * 3 + 2] = a.GetValue(2); }
           M.destroy(a); M.destroy(mesh); M.destroy(d);
         } else { pos = read(p.attributes.POSITION); if (idName) ids = read(p.attributes[idName]); if (photo) uvs = read(p.attributes.TEXCOORD_0); if (p.indices !== undefined) idx = read(p.indices); }
-        parts.push({ pos, ids, idx, uvs, m });
+        parts.push({ pos, ids, idx, uvs, m, sheet });
       };
       const walk = async (i, m) => { const n = g.nodes[i], w = mul(m, nodeMatrix(n)); if (n.mesh !== undefined) for (const p of g.meshes[n.mesh].primitives) await prim(p, w); for (const c of n.children || []) await walk(c, w); };
       for (const i of g.scenes[g.scene || 0].nodes) await walk(i, ID);
       let tris = 0; for (const p of parts) tris += (p.idx ? p.idx.length : p.pos.length / 3) / 3;
       const P = new Float64Array(tris * 9), B = new Uint32Array(tris), U = new Float32Array(tris * 6), H = new Uint8Array(tris); let o = 0, base = 0;
-      for (const { pos, ids, idx, uvs, m } of parts) {
+      const cols = Math.min(2, images.length) || 1, rows = images.length > 2 ? 2 ** Math.ceil(Math.log2(images.length / 2)) : 1; // 写真の並べ方
+      for (const { pos, ids, idx, uvs, m, sheet } of parts) {
         const n = idx ? idx.length : pos.length / 3; let top = 0;
         for (let k = 0; k < n; k++) {
           const v = idx ? idx[k] : k, a = pos[v * 3], b = pos[v * 3 + 1], c = pos[v * 3 + 2];
@@ -126,15 +127,20 @@
           const X = x + rtc[0], Y = -z + rtc[1], Z = y + rtc[2], t = tileTransform; // glTF は y が上なので起こす
           P[o * 3] = t[0] * X + t[4] * Y + t[8] * Z + t[12]; P[o * 3 + 1] = t[1] * X + t[5] * Y + t[9] * Z + t[13]; P[o * 3 + 2] = t[2] * X + t[6] * Y + t[10] * Z + t[14];
           if (k % 3 === 0) { const id = ids ? Math.round(ids[v]) : 0; top = Math.max(top, id); B[o / 3] = base + id; H[o / 3] = uvs ? 1 : 0; }
-          if (uvs) { U[o * 2] = uvs[v * 2]; U[o * 2 + 1] = uvs[v * 2 + 1]; }
+          if (uvs) { U[o * 2] = (uvs[v * 2] + (images.length > 1 ? sheet % 2 : 0)) / cols; U[o * 2 + 1] = (uvs[v * 2 + 1] + (sheet >> 1)) / rows; }
           o++;
         }
         if (!ids) base += top + 1; // 番号がないデータは部品ごとに1棟とみなす
       }
       let bitmap = null, mips = null;
-      if (image >= 0) { // 圧縮形式が使えない端末では、長辺2048までに縮める
-        const im = g.images[image], v = g.bufferViews[im.bufferView], blob = new Blob([new Uint8Array(buf, bin + (v.byteOffset || 0), v.byteLength)], { type: im.mimeType });
-        bitmap = await createImageBitmap(blob); if (bc1) { mips = mipmaps(bitmap, bc1); if (mips) { bitmap.close(); bitmap = null; } }
+      if (images.length) { // 圧縮形式が使えない端末では、長辺2048までに縮める
+        const open = (i) => { const im = g.images[i], v = g.bufferViews[im.bufferView]; return createImageBitmap(new Blob([new Uint8Array(buf, bin + (v.byteOffset || 0), v.byteLength)], { type: im.mimeType })); };
+        if (images.length === 1) bitmap = await open(images[0]);
+        else {
+          const all = await Promise.all(images.map(open)), fit = (n, k) => Math.min(2 ** Math.ceil(Math.log2(n)), 4096 / k), w = fit(Math.max(...all.map((b) => b.width)), cols), h = fit(Math.max(...all.map((b) => b.height)), rows), c = new OffscreenCanvas(w * cols, h * rows), x = c.getContext('2d');
+          all.forEach((b, i) => { x.drawImage(b, i % 2 * w, (i >> 1) * h, w, h); b.close(); }); bitmap = c.transferToImageBitmap();
+        }
+        if (bc1) { mips = mipmaps(bitmap, bc1); if (mips) { bitmap.close(); bitmap = null; } }
         const big = bitmap ? Math.max(bitmap.width, bitmap.height) : 0;
         if (big > 2048) { const small = await createImageBitmap(bitmap, { resizeWidth: Math.round(bitmap.width * 2048 / big), resizeHeight: Math.round(bitmap.height * 2048 / big), resizeQuality: 'medium' }); bitmap.close(); bitmap = small; }
       }

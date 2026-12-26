@@ -3,9 +3,9 @@
 (function (RA) {
   const KEY = 'rail-atlas.range';
   RA.ranges = [
-    { name: '標準', city: 1150, ground: 1500, plateau: 350, rail: 1700, near: 800, trains: 1600 },
-    { name: '遠い', city: 2200, ground: 2500, plateau: 650, rail: 2700, near: 1700, trains: 2600 },
-    { name: 'とても遠い', city: 3600, ground: 3900, plateau: 1000, rail: 4000, near: 2600, trains: 3800 },
+    { name: '標準', city: 1150, ground: 1500, plateau: 1000, rail: 1700, near: 800, trains: 1600 },
+    { name: '遠い', city: 2200, ground: 2500, plateau: 1300, rail: 2700, near: 1700, trains: 2600 },
+    { name: 'とても遠い', city: 3600, ground: 3900, plateau: 1600, rail: 4000, near: 2600, trains: 3800 },
   ];
   let i = 0; try { i = RA.clamp(Math.round(+localStorage.getItem(KEY)) || 0, 0, RA.ranges.length - 1); } catch (e) { /* 保存できない環境では毎回標準 */ }
   RA.range = RA.ranges[i];

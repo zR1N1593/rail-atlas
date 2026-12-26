@@ -155,7 +155,8 @@
           const lo = b.min ? 1 : 0.72; for (const e of [lo, 1, lo, lo, 1, 1]) { W.n.push(nx, 0, nz); W.c.push(col.r * e, col.g * e, col.b * e); } // 足もとを少し暗く
         });
         const v = ring.map((p) => new THREE.Vector2(p.x - c.x, p.z - c.z));
-        for (const t of THREE.ShapeUtils.triangulateShape(v, [])) for (const i of t) { r.p.push(v[i].x, y1, v[i].y); r.n.push(0, 1, 0); r.c.push(top.r, top.g, top.b); }
+        // 表が上を向く順に並べる(逆だと裏から見ることになり、光が当たらず黒くなる)
+        for (const [i0, i1, i2] of THREE.ShapeUtils.triangulateShape(v, [])) for (const i of [i2, i1, i0]) { r.p.push(v[i].x, y1, v[i].y); r.n.push(0, 1, 0); r.c.push(top.r, top.g, top.b); }
       });
       const g = new THREE.Group(), mk = (d, mat) => {
         if (!d.p.length) return;
