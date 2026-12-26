@@ -2,19 +2,19 @@
 (function (RA) {
   // game があればそこへ路線を加え、なければ新しいゲームを始める
   RA.openFile = async function (app, file, game) {
-    if (!file) return; const size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : (n / 1e6).toFixed(1) + ' MB'); let p = null;
+    if (!file) return; const size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : (n / 1e6).toFixed(1) + ' MB'); let p = null; const info = { name: file.name, size: file.size, stage: 'ファイルを開く' };
     try {
       p = RA.progress('ファイルを読み込んでいます', [['ファイルを開く', 1], ['圧縮をほどく', 2], ['線路と駅を読む', 2], ['路線に直す', 5]]); await p.go(0, 0, size(file.size)); const buf = await file.arrayBuffer(), b = new Uint8Array(buf);
       const tw = (b[0] === 0x1f && b[1] === 0x8b) || String.fromCharCode(...b.subarray(0, 4)) === 'TWG1';
       if (!tw) {
-        p.close(); if (game) return app.toast('Trainsworld の .save ファイルを選んでください');
+        p.close(); p = null; if (game) return app.toast('Trainsworld の .save ファイルを選んでください'); info.stage = 'セーブを開く';
         return await RA.loadSave(app, () => JSON.parse(new TextDecoder().decode(b)));
       }
-      await p.go(1); const data = await RA.parseTrainsworld(buf, (n) => { p.note(1, size(n)); return p.go(2); }); p.note(2, `線路 ${data.edges.length}`);
-      await p.go(3); const lines = await RA.convertTrainsworldSlowly(data, (i, n) => p.step(3, i / n, `${i} / ${n}路線`)), skipped = data.lines.length - lines.length; await p.go(4); p.close(); p = null;
-      if (!lines.length) return app.toast('電車の路線が見つかりませんでした。Trainsworld で路線に停車駅を設定してから保存してください');
-      choose(app, lines, skipped, game, { state: RA.twState(data, lines) });
-    } catch (e) { console.warn(e); app.toast('読み込めません: ' + (e instanceof SyntaxError ? 'ファイルの形式が違います' : e instanceof TypeError ? 'ファイルが壊れているか、途中で切れています' : e.message)); } finally { if (p) p.close(); }
+      info.stage = '圧縮をほどく'; await p.go(1); const data = await RA.parseTrainsworld(buf, (n) => { info.stage = '線路と駅を読む'; p.note(1, size(n)); return p.go(2); }, info); p.note(2, `線路 ${data.edges.length}`);
+      info.stage = '路線に直す'; await p.go(3); const lines = await RA.convertTrainsworldSlowly(data, (i, n) => { const l = data.lines[data.order ? data.order[i] : i]; info.line = l && l.name; return p.step(3, i / n, `${i} / ${n}路線`); }), skipped = data.lines.length - lines.length; await p.go(4); p.close(); p = null;
+      info.line = null; if (!lines.length) { info.lines = data.lines; throw new Error('電車の路線が見つかりませんでした。Trainsworld で路線に停車駅を設定してから保存してください'); }
+      info.stage = '資金や日付を読む'; choose(app, lines, skipped, game, { state: RA.twState(data, lines), info });
+    } catch (e) { if (p) p.close(); p = null; await RA.loadFailed(app, e, info); } finally { if (p) p.close(); }
   };
   // Trainsworld で開ける .save に書き出す
   RA.exportTrainsworld = async function (app) {
@@ -38,12 +38,12 @@
       const state = !game && all && all.checked ? data.state : null, g = game || RA.Game.create(RA.cityFor(pick), state ? state.mode : 'sandbox');
       if (state) Object.assign(g, state.values);
       if (!game) app.start(g);
-      if (!app.do('importLines', { lines: pick, built: g.mode !== 'normal' || !!state, keepNames: true })) return;
+      const err = app.game.do('importLines', { lines: pick, built: g.mode !== 'normal' || !!state, keepNames: true }); if (err) throw new Error(err);
       if (!game) { g.undoStack = []; if (state) for (const m in g.fleet) if (m === Object.keys(g.fleet)[0]) g.fleet[m] += Math.max(0, state.cars - Object.values(g.fleet).reduce((a, b) => a + b, 0)); app.refresh(); }
       const every = pick.flatMap((l) => l.stops), lon = every.map((s) => s.lon), lat = every.map((s) => s.lat);
       app.select({ type: 'line', id: app.game.lines[app.game.lines.length - pick.length].id });
       app.view.map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 90, bottom: 110, left: 390, right: 340 }, maxZoom: 14, animate: false });
-      await RA.calcReady(app, (v) => p.go(0, v, `利用者 ${Math.round(v * 100)}%`)); p.note(0, `${pick.length}路線`); await p.go(1); await RA.mapReady(app.view, 6000, (v) => p.step(1, v)); await p.go(2); app.save(); await p.go(3); const odd = RA.interchanges(g).filter((x) => x.names.length > 1).length; if (odd) setTimeout(() => RA.interchangeDialog(app), 400); app.toast(pick.length + '路線を読み込みました。次からは開始画面の「続きから」で開けます'); } catch (e) { console.warn(e); app.toast('読み込めません: ' + e.message); } finally { p.close(); }
+      await RA.calcReady(app, (v) => p.go(0, v, `利用者 ${Math.round(v * 100)}%`)); p.note(0, `${pick.length}路線`); await p.go(1); await RA.mapReady(app.view, 6000, (v) => p.step(1, v)); await p.go(2); app.save(); await p.go(3); const odd = RA.interchanges(g).filter((x) => x.names.length > 1).length; if (odd) setTimeout(() => RA.interchangeDialog(app), 400); app.toast(pick.length + '路線を読み込みました。次からは開始画面の「続きから」で開けます'); } catch (e) { p.close(); await RA.loadFailed(app, e, { ...data.info, stage: '路線網に加える' }); } finally { p.close(); }
     });
     document.body.append(d); d.showModal();
   }

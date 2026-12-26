@@ -3,32 +3,33 @@
 //   路線は往路・復路の停車順を別に持つ。運転間隔・系統・記号などは、後ろの目印(LAU1 など)つきの区画にある。
 (function (RA) {
   RA.parseTWT7 = function (r, lonLat) {
-    const version = [r.u(), r.u(), r.u()], nodes = [], edges = [], stations = new Map(), order = [], lines = [];
+    const version = r.version = [r.u(), r.u(), r.u()], nodes = [], edges = [], stations = new Map(), order = [], lines = [];
     let x = 0, y = 0;
-    for (let i = r.count(); i > 0; i--) { x += r.s(); y += r.s(); const level = r.s() / 5; r.u(); nodes.push({ ...lonLat(x, y), x, y, level }); }
+    r.list('点の一覧', () => { x += r.s(); y += r.s(); const level = r.s() / 5; r.u(); nodes.push({ ...lonLat(x, y), x, y, level }); });
     let id = 0;
-    for (let i = r.count(); i > 0; i--) { id += r.u(); r.u(); r.u(); const s = { id, name: r.str() }; stations.set(id, s); order.push(s); }
+    r.list('駅の一覧', () => { id += r.u(); r.u(); r.u(); const s = { id, name: r.str() }; stations.set(id, s); order.push(s); });
     let k = 0;
-    for (let i = r.count(); i > 0; i--) { k += r.u(); const side = r.u(), edge = r.u() - 1, track = r.u(), at = r.u() / 1000, len = r.u(), s = order[k]; if (!s) throw new Error('ホームの駅が見つかりません'); if (!s.platforms) { s.edge = edge; s.at = at; s.length = len; s.platforms = []; } s.platforms.push({ side, edge, track, at, len }); }
+    r.list('ホームの一覧', () => { k += r.u(); const side = r.u(), s = order[k]; if (!s) throw new Error('ホームの駅が見つかりません'); if (side > 3) r.odd('ホームの種類 ' + side); if (side < 2) { r.u(); return; } /* 線路に付いていないホーム。続く数は1つだけ */ const edge = r.u() - 1, track = r.u(), at = r.u() / 1000, len = r.u(); if (!s.platforms) { s.edge = edge; s.at = at; s.length = len; s.platforms = []; } s.platforms.push({ side, edge, track, at, len }); });
     r.u(); let a = 0;
-    for (let i = r.count(); i > 0; i--) {
+    r.list('線路の一覧', () => {
       a += r.s(); const b = a + r.s(), flags = r.u(), tracks = r.count(64), pts = [], dirs = [];
       if (!nodes[a] || !nodes[b]) throw new Error('線路のつながりを読めません');
-      for (let t = 0; t < tracks; t++) { const o = r.u(), g = r.u(); dirs.push(o & 3); /* 1=a→b、2=b→a、3=両方向 */ if (g & 256) r.u(); if (g & 512) r.u(); if (o & 16) { r.s(); r.s(); } }
+      if (flags & ~2023) r.odd('線路のフラグ ' + flags); // 今までの保存データで見たことのない値は、記録に残す
+      for (let t = 0; t < tracks; t++) { const o = r.u(), g = flags & 256 ? r.u() : 0; /* 256 のない線路は、軌道の2つ目の数が省かれる */ if (o & ~243 || g & ~896) r.odd('軌道の値 ' + o + ':' + g); dirs.push(o & 3); /* 1=a→b、2=b→a、3=両方向 */ if (g & 256) r.u(); if (g & 512) r.u(); if (o & 16) { r.s(); r.s(); } }
       let px = nodes[a].x, py = nodes[a].y;
       for (let m = r.count(); m > 0; m--) { px += r.s(); py += r.s(); const radius = r.u() / 1000; pts.push({ ...lonLat(px, py), x: px, y: py, radius, level: r.s() / 5 }); }
       edges.push({ a, b, tracks, dirs, tram: !!(flags & 512) && !(flags & 1024), link: tracks === 1 && !pts.length, flags, pts });
-    }
-    for (let i = r.count(); i > 0; i--) { r.u(); for (let m = r.count(1000); m > 0; m--) { r.u(); r.u(); } } // 軌道どうしのつなぎ目(使わない)
+    });
+    r.list('軌道のつなぎ目', () => { r.u(); for (let m = r.count(1000); m > 0; m--) { r.u(); r.u(); } }); // 軌道どうしのつなぎ目(使わない)
     const list = () => { const o = []; let v = 0; for (let m = r.count(); m > 0; m--) o.push(v += r.s()); return o; }, 
       // 通る線路の列。1つ目は 前の線路×2 との差で「線路×2+向き」、2つ目は「駅で区切った何番目の区間か×17 + 軌道+1」
       route = () => { const o = []; let e = 0; for (let m = r.count(); m > 0; m--) { const v = 2 * e + r.s(), k = r.u(); e = v >> 1; o.push({ e, rev: v & 1, piece: Math.floor(k / 17), t: k % 17 - 1 }); } return o; };
-    for (let i = r.count(5000); i > 0; i--) {
+    r.list('路線の一覧', () => {
       const l = { name: r.str(), color: '#' + r.u().toString(16).padStart(6, '0').slice(-6), info: [] }; for (let m = 0; m < 10; m++) l.info.push(r.u());
       l.stops = list(); l.stops.forEach(() => r.u()); l.path = route(); if (r.u()) { l.back = list(); l.backPath = route(); }
       if (l.stops.some((s) => !stations.has(s))) throw new Error('路線「' + l.name + '」を読めません');
       lines.push(l);
-    }
+    }, 5000);
     if (r.p < r.b.length && r.tag() !== 'LUI1') throw new Error('路線の一覧を正しく読めませんでした');
     const more = extras(r, lines); for (const [id, list] of more.faces) { const s = stations.get(id); if (s) s.faces = list; } return { version, nodes, edges, stations, lines, ...more };
   };

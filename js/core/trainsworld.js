@@ -8,56 +8,63 @@
   const lonLat = (x, y) => ({ lon: x / 1000 / R * D, lat: 2 * Math.atan(Math.exp(y / 1000 / R)) * D - 90 });
 
   class Reader {
-    constructor(b, p = 0) { this.b = b; this.p = p; }
+    constructor(b, p = 0) { this.b = b; this.p = p; this.parts = []; this.odds = []; }
     u() { let r = 0, m = 1, c; do { if (this.p >= this.b.length) throw new Error('途中で終わっています'); c = this.b[this.p++]; r += (c & 127) * m; m *= 128; } while (c > 127); return r; }
     s() { const v = this.u(); return v % 2 ? -(v + 1) / 2 : v / 2; }
     str() { const n = this.u(); if (n > 400 || this.p + n > this.b.length) throw new Error('名前を読めません'); const t = new TextDecoder().decode(this.b.subarray(this.p, this.p + n)); this.p += n; return t; }
     tag() { return String.fromCharCode(...this.b.subarray(this.p, this.p + 4)); }
     count(max = 200000) { const n = this.u(); if (n > max) throw new Error('数が大きすぎます'); return n; }
+    // 一覧を1件ずつ読む。失敗したとき、どの一覧の何件目かを出せるように覚えておく
+    list(name, each, max) { const s = { name, i: 0, from: this.p, at: this.p }; this.parts.push(s); s.n = this.count(max); for (; s.i < s.n; s.i++) { s.at = this.p; each(s.i); } s.to = this.p; }
+    odd(text) { const s = this.parts[this.parts.length - 1]; if (this.odds.length < 20) this.odds.push(`${s.name} ${s.i + 1}件目: ${text}`); }
   }
 
   // → { header, nodes:[{lon,lat,level,name|null}], edges:[{a,b,tracks,tram,flags,pts:[{lon,lat,level}]}], lines:[{name,color,stops,path}] }
-  RA.parseTrainsworld = async function (buffer, unpacked) { // unpacked: 圧縮をほどき終えたら呼ぶ
+  RA.parseTrainsworld = async function (buffer, unpacked, info = {}) { // unpacked: 圧縮をほどき終えたら呼ぶ。info: 失敗の記録に使う見出しなどを入れる
     let raw = new Uint8Array(buffer);
     if (raw[0] === 0x1f && raw[1] === 0x8b) raw = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     const tag = (o) => String.fromCharCode(...raw.subarray(o, o + 4));
     if (tag(0) !== 'TWG1') throw new Error('Trainsworld の保存ファイルではありません');
     const n = new DataView(raw.buffer, raw.byteOffset).getUint32(4, true), header = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + n)));
+    Object.assign(info, { unpacked: raw.length, track: tag(8 + n), header });
     if (!['TWT6', 'TWT7'].includes(tag(8 + n))) throw new Error('この版の保存データには対応していません(' + tag(8 + n) + ')。Trainsworld で開いて保存し直すと読めることがあります');
     if (unpacked) await unpacked(raw.length); return { header, ...RA.parseTrainsworldTrack(raw.subarray(8 + n)) };
   };
   RA.parseTrainsworldTrack = function (bytes) {
-    if (String.fromCharCode(...bytes.subarray(0, 4)) === 'TWT7') return RA.parseTWT7(new Reader(bytes, 20), lonLat);
-    const r = new Reader(bytes, 20), nodes = [], edges = [], lines = [];
+    const r = new Reader(bytes, 20);
+    try { return String.fromCharCode(...bytes.subarray(0, 4)) === 'TWT7' ? RA.parseTWT7(r, lonLat) : parse6(r); } catch (e) { e.reader = r; throw e; } // 原因の記録(js/ui/faillog.js)に使う
+  };
+  function parse6(r) {
+    const nodes = [], edges = [], lines = [];
     r.u();
     let x = 0, y = 0;
-    for (let i = r.count(); i > 0; i--) {
+    r.list('点の一覧', () => {
       x += r.s(); y += r.s();
       const nd = { ...lonLat(x, y), x, y, level: r.s(), name: null }, tracks = r.u();
       if (tracks) { nd.platform = r.u(); nd.name = r.str(); }
       nodes.push(nd);
-    }
+    });
     let a = 0;
-    for (let i = r.count(); i > 0; i--) {
+    r.list('線路の一覧', () => {
       a += r.s(); const b = a + r.s(), flags = r.u(), pts = [];
       if (!nodes[a] || !nodes[b]) throw new Error('線路のつながりを読めません');
       let px = nodes[a].x, py = nodes[a].y;
       for (let k = r.count(); k > 0; k--) { px += r.s(); py += r.s(); const radius = r.u() / 1000; pts.push({ ...lonLat(px, py), radius, level: r.s() }); }
       edges.push({ a, b, tracks: flags & 3 || 2, tram: !!(flags & 512), flags, pts });
-    }
+    });
     lines.push(...RA._twLines(r, nodes, edges));
     return { nodes, edges, lines, rest: r };
-  };
+  }
   RA._twLines = function (r, nodes, edges) {
     const lines = [];
-    for (let i = r.count(5000); i > 0; i--) {
+    r.list('路線の一覧', () => {
       const l = { name: r.str(), color: '#' + r.u().toString(16).padStart(6, '0').slice(-6), info: [] };
       for (let k = 0; k < 10; k++) l.info.push(r.u()); // 列車数や運転間隔など(使わない)
       const list = () => { const o = []; let v = 0; for (let k = r.count(); k > 0; k--) o.push(v += r.s()); return o; };
       l.stops = list(); l.path = list(); // path は 線路番号×2+向き
       if (l.stops.some((s) => !nodes[s]) || l.path.some((p) => !edges[p >> 1])) throw new Error('路線「' + l.name + '」を読めません');
       lines.push(l);
-    }
+    }, 5000);
     // 路線のあとには必ず目印(LUI1 など)が続く。ずれて読んでいればここで気づける
     if (r.p < r.b.length && !/^L[A-Z0-9]{3}$/.test(String.fromCharCode(...r.b.subarray(r.p, r.p + 4)))) throw new Error('路線の一覧を正しく読めませんでした');
     return lines;
